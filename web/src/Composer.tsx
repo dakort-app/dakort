@@ -180,12 +180,18 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
     else draftImages.delete(key)
   }, [key, images])
 
-  // Grow with the text, up to a third of the screen.
-  useEffect(() => {
+  // Grow with the text, up to a third of the screen. Measured with the box
+  // shrunk to nothing, but its row held at its size meanwhile: else the
+  // transcript above grew for that moment, the browser pulled its view in,
+  // and every key left it a little short of the end.
+  useLayoutEffect(() => {
     const el = box.current
     if (!el) return
+    const row = el.parentElement
+    if (row) row.style.minHeight = row.offsetHeight + 'px'
     el.style.height = 'auto'
     el.style.height = Math.min(el.scrollHeight, (window.visualViewport?.height ?? window.innerHeight) / 3) + 'px'
+    if (row) row.style.minHeight = ''
   }, [text])
 
   // The thumbnail shows at once; the shrunk copy that is sent takes its
@@ -704,7 +710,7 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
           {turn && !justQueued && !text.trim() && !images.length ? (
             <Button
               size="icon-sm"
-              className={cn('send stop bg-foreground text-background hover:bg-foreground/90 disabled:opacity-100', stopping && 'stopping')}
+              className={cn('send stop bg-foreground text-background hover:bg-foreground/90 disabled:opacity-100 pointer-coarse:rounded-[10px] pointer-coarse:border-4 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding', stopping && 'stopping')}
               onClick={stop}
               disabled={stopping}
               aria-label={stopping ? 'Stopping' : 'Stop'}
@@ -715,7 +721,7 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
           ) : (
             <Button
               size="icon-sm"
-              className="send"
+              className="send pointer-coarse:rounded-[10px] pointer-coarse:border-4 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding"
               // Keep the focus in the box: on a phone, a tap that took it
               // committed the word being typed and started the keyboard
               // closing, the layout moved under the finger, and the tap

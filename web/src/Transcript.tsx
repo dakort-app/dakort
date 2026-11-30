@@ -46,12 +46,24 @@ export function Transcript({ id }: { id: string }) {
   const stick = useRef(true)
   const lastTop = useRef(0)
   const touching = useRef(false)
+  // The person's hand on the transcript: the last wheel, touch move, key
+  // or press (a press held is a scrollbar drag), and the last scroll that
+  // came of it (a fling's go on after the finger lifts).
+  const input = useRef(-Infinity)
+  const pressed = useRef(false)
+  const theirMove = useRef(-Infinity)
+  const theirs = () => touching.current || pressed.current || performance.now() - input.current < 400
   const loadingOlder = useRef(false)
   const idle = useRef(0)
   // The first rendered item and where it was on screen before older rows
   // went in above it; the layout effect puts it back there. Mobile Safari
   // has no scroll anchoring, so this is done by hand.
   const anchor = useRef<{ key: string; bottom: number } | null>(null)
+  // The reader's place, kept for every other change (see hold).
+  const seen = useRef<Place | null>(null)
+  // Room under the last row, added only so a page that shrank under a
+  // reader need not move their line (see hold); trimmed as it leaves view.
+  const pad = useRef<HTMLDivElement>(null)
   const turn = useStore((s) => s.live.turns[id])
   const ended = useStore((s) => s.live.ended[id])
 
@@ -204,6 +216,15 @@ export function Transcript({ id }: { id: string }) {
   else if (!endedAt.current) endedAt.current = Date.now()
   held.current = held.current.filter((b) => !previewLanded([b], rows, 0) && !(endedAt.current && Date.now() - endedAt.current > 5000))
   const live = [...held.current, ...fresh]
+  // The live reply carries the time its saved row will have (stamp: when
+  // it came 5 minutes or more after the item before it), so the saved
+  // reply taking its place at the turn's end does not push it down a line.
+  const liveSince = useRef(0)
+  if (!live.some((b) => b.kind === 'text' && b.text.trim())) liveSince.current = 0
+  else liveSince.current ||= Date.now()
+  const lastShown = shown.at(-1)
+  const lastEnd = lastShown && win ? Date.parse(win.rows[lastShown.last].time) : 0
+  const liveWhen = liveSince.current && lastEnd && liveSince.current - lastEnd >= 5 * 60_000 ? when_(liveSince.current) : ''
   const [, tick] = useState(0)
   useEffect(() => {
     if (turn || !held.current.length) return
@@ -224,6 +245,14 @@ export function Transcript({ id }: { id: string }) {
     if (done.length) dropPending(...done.map((p) => p.id))
   }, [done.map((p) => p.id).join()])
   const waitingPrompts = pending.filter((p) => !done.includes(p)).sort((a, b) => a.at - b.at)
+  // The last item is the running turn's, unless that turn's prompt has not
+  // landed yet: then it is the reply before it, and keeps its Copy line
+  // (it went for that moment with each send).
+  const liveLast = !!turn && !(turn.promptId && waitingPrompts.some((p) => p.id === turn.promptId))
+  // Sent, and no turn yet: the working line says "Sending…".
+  const sendingNow = !turn && waitingPrompts.length > 0
+  // Text printing after the last tool calls: they are done showing.
+  const liveText = live.some((b) => b.kind === 'text' && b.text.trim())
   // The session ending on an error row (nothing sent since): the latest
   // turn's failure, already in words on the page.
   const lastItem = shown.at(-1)
@@ -263,6 +292,52 @@ export function Transcript({ id }: { id: string }) {
     if (life) setCacheLife(id, life)
   }, [id, life])
 
+  // The scroll design, two rules (they replace a patch per cause):
+  // 1. Only the person turns following off: by scrolling (finger, wheel,
+  //    keys, scrollbar) up from the end. A scroll counts as theirs only
+  //    with their input just before it, never by how the view moved: the
+  //    browser moves it too (a code block or image swapping its size in
+  //    one layout clamped the view up, and that once read as theirs and
+  //    stopped following). Reaching the end, or sending, turns it on.
+  // 2. When not following, the line being read stays where it is on
+  //    screen through any change: a turn's end (the live preview giving
+  //    way to the saved reply, the working line going), rows growing or
+  //    shrinking, a code block or image filling in late. Mobile Safari has
+  //    no scroll anchoring of its own and Chromium's is off (styles.css),
+  //    so every browser runs this one.
+  const toEnd = (el: HTMLElement) => {
+    if (pad.current) pad.current.style.height = '0px'
+    el.scrollTop = el.scrollHeight
+  }
+  const hold = (el: HTMLElement) => {
+    const s = seen.current
+    if (!s) return
+    const d = moved(el, s)
+    if (d === null || Math.abs(d) < 0.5) return
+    const want = el.scrollTop + d
+    // The page shrank below the reader (a turn's end): without room the
+    // browser clamps the view and the line drops. Room it gets.
+    const room = el.scrollHeight - el.clientHeight
+    if (want > room && pad.current) pad.current.style.height = pad.current.offsetHeight + Math.ceil(want - room) + 'px'
+    el.scrollTop = want
+  }
+  // mark takes the reader's place as it now is.
+  const mark = (el: HTMLElement) => {
+    seen.current = place(el)
+    lastTop.current = el.scrollTop
+  }
+  const settle = () => {
+    const el = box.current
+    if (!el) return
+    // The person's scroll in progress (a fling lands with a resize in one
+    // frame): theirs to keep, not a change to undo; onScroll takes it.
+    if (theirs() && performance.now() - theirMove.current < 150) return
+    // Not under a finger: moving the view to the end while it drags fights it.
+    if (stick.current && !touching.current) toEnd(el)
+    else hold(el)
+    mark(el)
+  }
+
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
@@ -276,41 +351,65 @@ export function Transcript({ id }: { id: string }) {
       if (stick.current) el.scrollTop = el.scrollHeight
       else if (same) el.scrollTop += same.getBoundingClientRect().bottom - a.bottom
       loadingOlder.current = false
-    } else if (stick.current && !touching.current) {
-      // Not under a finger: moving the view while it drags fights it.
-      el.scrollTop = el.scrollHeight
+      mark(el)
+      return
     }
+    settle()
   })
 
   // Heights change without a render too: the window resized, a phone
-  // keyboard, a code block or image filling in late. Stay at the bottom if
-  // the view was there. The box and its rows are watched; the rows change
-  // with every render, so they are watched afresh after each.
+  // keyboard, a code block or image filling in late. The box and its rows
+  // are watched; the rows change with every render, so they are watched
+  // afresh after each.
   const resized = useRef<ResizeObserver | null>(null)
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    const ro = (resized.current ??= new ResizeObserver(() => {
-      if (stick.current && !touching.current && box.current) box.current.scrollTop = box.current.scrollHeight
-    }))
+    const ro = (resized.current ??= new ResizeObserver(() => settle()))
     ro.disconnect()
     ro.observe(el)
     for (const c of el.children) ro.observe(c)
   })
   useEffect(() => () => resized.current?.disconnect(), [])
 
+  const by = () => (input.current = performance.now())
+  // A press ends anywhere (a scrollbar dragged off the box); keys scroll
+  // the box last clicked, though focus is on the page.
+  useEffect(() => {
+    const up = () => (pressed.current = false)
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (/^(Page(Up|Down)|Arrow(Up|Down)|Home|End| )$/.test(e.key)) by()
+    }
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      window.removeEventListener('keydown', key)
+    }
+  }, [])
+
   const onScroll = () => {
     const el = box.current!
-    // Right at the bottom: follow. Away from it only when the view moved
-    // up (the person scrolled): rows growing underneath (a re-wrap, late
-    // content) leave scrollTop where it was, and a scroll event in that
-    // moment used to stop the following at random. "Right at" is 2 px, not
-    // the old 80: within 80 the first nudge up while a reply printed still
-    // counted as the bottom, and the next chunk yanked the view back down.
-    // (Content shrinking clamps scrollTop to the very bottom, so it counts.)
+    // The room under the last row goes as it leaves the view.
+    const p = pad.current
+    if (p && p.offsetHeight) {
+      const shown = el.getBoundingClientRect().bottom - p.getBoundingClientRect().top
+      p.style.height = Math.max(0, Math.min(p.offsetHeight, Math.ceil(shown))) + 'px'
+    }
+    // Right at the bottom: follow. Away from it only when the person moved
+    // the view up (rule 1); a fling's scrolls keep counting as theirs.
+    // "Right at" is 2 px: within 80 the first nudge up while a reply
+    // printed still counted as the bottom, and the next chunk yanked the
+    // view back down.
+    const mine = theirs()
+    if (mine) input.current = theirMove.current = performance.now()
     if (el.scrollHeight - el.scrollTop - el.clientHeight <= 2) stick.current = true
-    else if (el.scrollTop < lastTop.current - 2) stick.current = false
-    lastTop.current = el.scrollTop
+    else if (mine && el.scrollTop < lastTop.current - 2) stick.current = false
+    mark(el)
     // Load older rows only once scrolling has settled: changing scrollTop
     // during an iOS momentum fling gets overridden by the fling.
     clearTimeout(idle.current)
@@ -349,9 +448,17 @@ export function Transcript({ id }: { id: string }) {
         onClick={(e) => openLink(e, folder)}
         onScroll={onScroll}
         onTouchStart={() => (touching.current = true)}
+        onTouchMove={by}
         onTouchEnd={() => {
           touching.current = false
+          by()
           onScroll()
+        }}
+        onTouchCancel={() => (touching.current = false)}
+        onWheel={by}
+        onPointerDown={() => {
+          pressed.current = true
+          by()
         }}
       >
         {hasOlder(win) ? (
@@ -369,35 +476,46 @@ export function Transcript({ id }: { id: string }) {
             anchor={win.rows[it.last].uuid}
             end={win.rows[it.last].time}
             prevEnd={i ? win.rows[shown[i - 1].last].time : undefined}
-            live={!!turn && i === shown.length - 1}
+            live={liveLast && i === shown.length - 1}
+            working={liveLast && i === shown.length - 1 && !liveText}
             retry={it === lastError ? tryAgain : undefined}
           />
         ))}
-        {waitingPrompts.map((p) => (
-          <WaitingPrompt key={p.id} p={p} />
-        ))}
-        {(turn || live.length > 0) && (
-          <div className={'reply live' + (turn && live.length && live[live.length - 1].kind !== 'thinking' ? ' streaming' : '')}>
-            {/* Thinking is a word on the status line, not a line of its own:
-                its row is empty (the CLI keeps no thinking text) and shows
-                nothing, so a "Thinking…" line came and went at every step. */}
-            {live.map((b, i) => (b.kind === 'thinking' ? null : <Markdown key={i} text={b.text} opts={replyLinks} />))}
-            {turn && (
-              <div className={'working' + (turn.permissions?.length ? ' needs-you' : '')} role="status">
-                {/* The turn's one running mark: its state in muted words, a
-                    light passing over them (no ring, nothing in the accent). */}
-                {turn.permissions?.length ? (
-                  <>
-                    <WarnIcon />
-                    {`Waiting for you: allow ${turn.permissions[0].tool}?`}
-                  </>
-                ) : (
-                  <span className="shimmer">
-                    {turn.state === 'starting' ? `Starting ${codex ? 'Codex' : 'Claude'}…` : fresh.at(-1)?.kind === 'thinking' ? `${latestTitle(fresh.at(-1)!.text) ?? 'Thinking'}…` : 'Working…'}
-                  </span>
-                )}
-              </div>
-            )}
+        {/* A prompt on its way looks as its saved row will (the time over it
+            by the same rule), and its "Sending…" is the working line's
+            first words: the saved prompt taking its place, and the turn
+            starting, move nothing (both moved the page by a line). */}
+        {waitingPrompts.map((p, i) => {
+          const prevAt = i ? waitingPrompts[i - 1].at : lastEnd
+          return <WaitingPrompt key={p.id} p={p} sending={false} when={prevAt && p.at - prevAt >= 5 * 60_000 ? when_(p.at) : ''} />
+        })}
+        {(turn || live.length > 0 || sendingNow) && (
+          <div className="item-wrap">
+            {liveWhen && <div className="stamp">{liveWhen}</div>}
+            <div className={'reply live' + (turn && live.length && live[live.length - 1].kind !== 'thinking' ? ' streaming' : '')}>
+              {/* Thinking is a word on the status line, not a line of its own:
+                  its row is empty (the CLI keeps no thinking text) and shows
+                  nothing, so a "Thinking…" line came and went at every step. */}
+              {live.map((b, i) => (b.kind === 'thinking' ? null : <Markdown key={i} text={b.text} opts={replyLinks} />))}
+              {(turn || sendingNow) && (
+                <div className={'working' + (turn?.permissions?.length ? ' needs-you' : '')} role="status">
+                  {/* The turn's one running mark: its state in muted words, a
+                      light passing over them (no ring, nothing in the accent). */}
+                  {!turn ? (
+                    <span className="shimmer">Sending…</span>
+                  ) : turn.permissions?.length ? (
+                    <>
+                      <WarnIcon />
+                      {`Waiting for you: allow ${turn.permissions[0].tool}?`}
+                    </>
+                  ) : (
+                    <span className="shimmer">
+                      {turn.state === 'starting' ? `Starting ${codex ? 'Codex' : 'Claude'}…` : fresh.at(-1)?.kind === 'thinking' ? `${latestTitle(fresh.at(-1)!.text) ?? 'Thinking'}…` : 'Working…'}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
         {!turn && ended?.error && <ErrorNote text={ended.error} retry={tryAgain} />}
@@ -417,6 +535,7 @@ export function Transcript({ id }: { id: string }) {
             <span>Not up to date ({err}). Trying again…</span>
           </div>
         )}
+        <div ref={pad} className="scroll-pad" aria-hidden />
       </div>
     </ProjectRoot.Provider>
   )
@@ -451,20 +570,71 @@ function LoadFailed({ err, retry }: { err: string; retry: () => void }) {
 }
 
 // WaitingPrompt is a prompt on its way, marked Sending until its row is in.
-export function WaitingPrompt({ p }: { p: Pick<Pending, 'text' | 'images'> }) {
+export function WaitingPrompt({ p, sending = true, when = '' }: { p: Pick<Pending, 'text' | 'images'>; sending?: boolean; when?: string }) {
   return (
     <div className="item-wrap">
+      {when && <div className="stamp">{when}</div>}
       <div className="prompt pending">
         {p.images.map((u) => (
           <Thumb key={u} src={u} />
         ))}
         {p.text && <PromptText text={p.text} />}
       </div>
-      <div className="sending">
-        <span className="shimmer">Sending…</span>
-      </div>
+      {sending && (
+        <div className="sending">
+          <span className="shimmer">Sending…</span>
+        </div>
+      )}
     </div>
   )
+}
+
+// A Place is where the reader is: the item at the view's top edge (by its
+// first row, stable as rows arrive below, and its last, stable as older
+// rows extend it upward; neither for the live reply) and, inside it, the
+// paragraph there, by its text, so the line holds when a live preview
+// gives way to the saved reply (other elements, the same words). top is
+// how far below the view's top edge each sits, negative when above it.
+type Place = { key: string; last: string; top: number; text: string; textTop: number }
+
+const textKey = (el: Element) => (el.textContent ?? '').slice(0, 160)
+const below = (box: HTMLElement, el: Element) => el.getBoundingClientRect().top - box.getBoundingClientRect().top
+
+// place finds the reader's Place: the last item, then the last paragraph
+// in it, whose top is at or above the view's top edge.
+function place(box: HTMLElement): Place | null {
+  const edge = box.getBoundingClientRect().top + 1
+  let item: HTMLElement | null = null
+  for (const el of box.querySelectorAll<HTMLElement>('[data-key], .reply.live')) {
+    if (el.getBoundingClientRect().top > edge) break
+    item = el
+  }
+  item ??= box.querySelector<HTMLElement>('[data-key], .reply.live')
+  if (!item) return null
+  let para: Element | null = null
+  for (const el of item.querySelectorAll('.md > *')) {
+    if (el.getBoundingClientRect().top > edge) break
+    para = el
+  }
+  const key = item.dataset.key ?? ''
+  const last = item.dataset.anchor ?? ''
+  return { key, last, top: below(box, item), text: para ? textKey(para) : '', textTop: para ? below(box, para) : 0 }
+}
+
+// moved says how far a Place has moved on screen since it was taken: by
+// its paragraph if that is still on the page, else by its item; null when
+// neither is. The paragraph is looked for in its item, or, for the live
+// reply (gone at a turn's end), from the end of the page, where the saved
+// reply lands; never elsewhere, as short paragraphs repeat.
+function moved(box: HTMLElement, p: Place): number | null {
+  const item =
+    (p.key && box.querySelector(`[data-key="${CSS.escape(p.key)}"]`)) || (p.last && box.querySelector(`[data-anchor="${CSS.escape(p.last)}"]`)) || null
+  if (!item && (p.key || p.last)) return null
+  if (p.text) {
+    const paras = (item ?? box).querySelectorAll('.md > *')
+    for (let i = paras.length - 1; i >= 0; i--) if (textKey(paras[i]) === p.text) return below(box, paras[i]) - p.textTop
+  }
+  return item ? below(box, item) - p.top : null
 }
 
 const WarnIcon = () => <span className="dot needs mark-warn" aria-hidden />
@@ -521,14 +691,14 @@ function when_(t: number, dated = false): string {
 // An item's key is its first row, which rows arriving below never change.
 // Older rows fetched above can extend an item upward and change that, so
 // the scroll anchor is its last row instead.
-function ItemView({ item, prev, prevEnd, anchor, end, live, retry }: { item: Item; prev?: Item; prevEnd?: string; anchor: string; end: string; live: boolean; retry?: () => void }) {
+function ItemView({ item, prev, prevEnd, anchor, end, live, working, retry }: { item: Item; prev?: Item; prevEnd?: string; anchor: string; end: string; live: boolean; working?: boolean; retry?: () => void }) {
   // A compaction is a marker, not a message: no time over it (its time is
   // the label's tip), the stamp and the line stood stacked. A background
   // task's message carries its own time.
   const own = item.kind === 'notice' && (item.tone === 'divider' || item.tone === 'task')
   const when = own ? '' : stamp(item, prev, prevEnd)
   return (
-    <div data-anchor={anchor} className="item-wrap">
+    <div data-anchor={anchor} data-key={item.key} className="item-wrap">
       {when && <div className="stamp">{when}</div>}
       {item.kind === 'prompt' ? (
         <div className="prompt">
@@ -538,7 +708,7 @@ function ItemView({ item, prev, prevEnd, anchor, end, live, retry }: { item: Ite
           {item.text && <PromptText text={item.text} />}
         </div>
       ) : item.kind === 'reply' ? (
-        <ReplyView parts={item.parts} live={live} at={end} />
+        <ReplyView parts={item.parts} live={live} at={end} working={working} />
       ) : (
         <Notice item={item} retry={retry} />
       )}
@@ -713,12 +883,16 @@ function ErrorNote({ text, retry }: { text: string; retry?: () => void }) {
 }
 
 // A reply: its parts in order, each run of tool calls on one line.
-function ReplyView({ parts, live, at }: { parts: Part[]; live: boolean; at: string }) {
+// working: the turn is still in its last run of tool calls (no text after
+// it yet), which then shows its steps as they go (see ToolRun).
+function ReplyView({ parts, live, at, working }: { parts: Part[]; live: boolean; at: string; working?: boolean }) {
   const segs = useMemo(() => segments(parts), [parts])
   const part = (p: Part, i: number) => <PartView key={i} part={p} live={live} />
   return (
     <div className="reply">
-      {segs.map((s) => (s.kind === 'tools' ? <ToolRun key={s.at} parts={s.parts} render={part} /> : part(s.part, s.at)))}
+      {segs.map((s, j) =>
+        s.kind === 'tools' ? <ToolRun key={s.at} parts={s.parts} render={part} working={!!working && j === segs.length - 1} /> : part(s.part, s.at),
+      )}
       {/* Copy and the time once the turn has ended: while it runs, the
           working line is the only thing under the reply. */}
       {!live && <CopyReply parts={parts} at={at} />}

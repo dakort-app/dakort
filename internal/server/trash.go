@@ -184,15 +184,16 @@ func emptyTrash(trash string) {
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 	st := readClaudeSettings()
 	writeJSON(w, struct {
-		DefaultModel  string      `json:"defaultModel,omitempty"`
-		DefaultEffort string      `json:"defaultEffort,omitempty"`
-		DefaultMode   string      `json:"defaultMode,omitempty"`
-		CacheTTL      string      `json:"cacheTtl,omitempty"` // "5m" or "1h"; automatic when empty
-		Claude        *claudeInfo `json:"claude,omitempty"`   // the CLI's model list; absent until the CLI answers
-		Codex         *codexInfo  `json:"codex,omitempty"`    // absent when Codex is not installed
-		CLIs          []cliStatus `json:"clis"`
-		AutoUpdate    bool        `json:"autoUpdate"` // this server installs newer releases by itself (release.go)
-	}{st.Model, st.EffortLevel, st.Permissions.DefaultMode, st.PromptCacheTTL, s.claudeInfo(r.Context()), s.codexInfo(r.Context()), s.runner.clis.status(), s.autoUpdate})
+		DefaultModel  string                `json:"defaultModel,omitempty"`
+		DefaultEffort string                `json:"defaultEffort,omitempty"`
+		DefaultMode   string                `json:"defaultMode,omitempty"`
+		CacheTTL      string                `json:"cacheTtl,omitempty"` // "5m" or "1h"; automatic when empty
+		Claude        *claudeInfo           `json:"claude,omitempty"`   // the CLI's model list; absent until the CLI answers
+		Codex         *codexInfo            `json:"codex,omitempty"`    // absent when Codex is not installed
+		CLIs          []cliStatus           `json:"clis"`
+		AutoUpdate    bool                  `json:"autoUpdate"`           // this server installs newer releases by itself (release.go)
+		CLIUpdates    map[string]*cliUpdate `json:"cliUpdates,omitempty"` // the CLIs' last updates, by name (cliupdate.go)
+	}{st.Model, st.EffortLevel, st.Permissions.DefaultMode, st.PromptCacheTTL, s.claudeInfo(r.Context()), s.codexInfo(r.Context()), s.runner.clis.status(), s.autoUpdate, s.cliUpd.all()})
 }
 
 // claudeSettings is the part of ~/.claude/settings.json the server reads.
@@ -203,6 +204,7 @@ type claudeSettings struct {
 	Permissions    struct {
 		DefaultMode string `json:"defaultMode"`
 	} `json:"permissions"`
+	Env map[string]string `json:"env"` // variables the CLI sets for itself
 }
 
 func readClaudeSettings() claudeSettings {

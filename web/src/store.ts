@@ -26,6 +26,11 @@ export type State = {
   sessions: Session[]
   folders: Folder[]
   live: Live
+  // live as it was at the last event that was not a word (a delta): what
+  // the tabs, folders and the list read (a turn running, done, waiting on
+  // a permission). Its streaming text is stale. Reading live there, every
+  // word of any session redrew the whole page in every tab.
+  status: Live
   stream: StreamState
   loaded: boolean
   error: string
@@ -46,6 +51,7 @@ let state: State = {
   sessions: [],
   folders: [],
   live: emptyLive,
+  status: emptyLive,
   stream: 'connecting',
   loaded: false,
   error: '',
@@ -296,7 +302,8 @@ function handle(e: Ev) {
     const p = state.pending[e.promptId]
     if (p && e.type === 'appended' && e.uuid && !p.row) updatePending(e.promptId, { row: e.uuid })
   }
-  set({ live: applyEvent(state.live, e) })
+  const live = applyEvent(state.live, e)
+  set(e.type === 'delta' ? { live } : { live, status: live })
   switch (e.type) {
     case 'snapshot':
       // A fresh connect or a gap: lists and transcripts may be behind.

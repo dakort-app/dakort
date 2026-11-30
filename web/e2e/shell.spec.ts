@@ -607,6 +607,17 @@ test('the tab says running, then done, and goes quiet once seen', async ({ page 
   await expect(otherTab.locator('.tab-x .dot.run')).toBeVisible()
   await expect(otherTab.locator('.tab-x svg')).toBeHidden()
   expect(await otherTab.locator('.agent-icon').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+  // Its words leave what the tabs and folders read as it was: read from
+  // the live text, every word of any session redrew the whole page, in
+  // every tab, and the other tabs stuttered while a reply printed.
+  const still = await page.evaluate((session) => {
+    const d = (window as any).dakort
+    const before = d.getState().status
+    for (let k = 0; k < 20; k++) d.stream.onEvent({ type: 'delta', session, index: 0, kind: 'text', text: 'w' + k })
+    return !!before?.turns[session] && d.getState().status === before && d.getState().live !== before
+  }, other!.id)
+  expect(still, 'a word of a reply changes only the live text, not the tab states').toBe(true)
+  await expect(otherTab).toHaveAttribute('data-state', 'run')
   // Under the pointer the × takes the slot back (a phone has no pointer).
   if (info.project.name === 'desktop') {
     await otherTab.hover()
@@ -651,6 +662,67 @@ test('a newer release is announced under the folder list; the build is in the sh
   const notice = page.locator('.notice.release')
   await expect(notice).toContainText('v9.9.9 is out')
   await expect(notice).toContainText('dakort update')
+})
+
+// The service updates the CLIs once a day (they update themselves only
+// when started in a terminal); the sheet's foot says the version each
+// left, with what it said in the tip, a package manager's install with
+// its command in the tip and not red, and a failure in words and red.
+test('the Claude CLI version from the daily update is in the sheet', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the explorer is a drawer on a phone')
+  let upd: object = { claude: { at: new Date().toISOString(), state: 'current', version: '2.1.332', said: 'Claude Code is up to date (2.1.332)' }, codex: { at: new Date().toISOString(), state: 'managed', version: '0.163.0', said: 'up to date', command: 'brew upgrade codex' } }
+  await page.route('**/api/config', async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), cliUpdates: upd } })
+  })
+  await openSession(page, (l) => l[0])
+  const open = () => page.locator('.folder-list').getByRole('button', { name: 'Open project' }).click()
+  await open()
+  const line = page.locator('.sheet .sheet-version .cli-version').first()
+  const codex = page.locator('.sheet .sheet-version .cli-version').nth(1)
+  await expect(line).toHaveText('· Claude CLI 2.1.332')
+  await expect(line).toHaveAttribute('title', 'Claude Code is up to date (2.1.332) (checked just now)')
+  await expect(codex).toHaveText('· Codex CLI 0.163.0')
+  await expect(codex).not.toHaveClass(/failed/)
+  await expect(codex).toHaveAttribute('title', 'up to date (checked just now) Your package manager updates it. Run brew upgrade codex in a terminal.')
+  await expect(page.locator('.sheet .sheet-version a')).toHaveText(/^Dakort \S+$/)
+
+  upd = { claude: { at: new Date().toISOString(), state: 'failed', said: 'Error: permission denied', command: 'claude update' } }
+  await page.reload()
+  await page.locator('.transcript [data-anchor]').first().waitFor()
+  await open()
+  await expect(line).toHaveText('· Claude CLI did not update. Run claude update in a terminal to see why.')
+  await expect(line).toHaveClass(/failed/)
+  await expect(line).toHaveAttribute('title', /^Error: permission denied/)
+})
+
+// Settings has Update Claude CLI: it runs the update now and says what
+// came of it under its name, the menu left open; a failure says the step
+// to take. (The server's answer is played: a check must not update the
+// machine's CLI.)
+test('Update Claude CLI in Settings runs it and says the result', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the settings menu is in the drawer on a phone')
+  let answer: object = { at: new Date().toISOString(), state: 'updated', was: '2.1.332', version: '2.1.333', said: 'Successfully updated from 2.1.332 to version 2.1.333' }
+  let asked = 0
+  await page.route('**/api/cli/claude/update', async (route) => {
+    asked++
+    await new Promise((r) => setTimeout(r, 300))
+    await route.fulfill({ json: answer })
+  })
+  await openSession(page, (l) => l[0])
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const item = page.locator('.settings-menu .update-claude')
+  await expect(item).toContainText('Update Claude CLI')
+  await item.click()
+  await expect(item).toContainText('Updating…')
+  await expect(item).toContainText('Updated to 2.1.333')
+  await expect(page.locator('.settings-menu')).toBeVisible()
+  expect(asked).toBe(1)
+
+  answer = { at: new Date().toISOString(), state: 'failed', said: 'Error: permission denied', command: 'claude update' }
+  await item.click()
+  await expect(item.locator('.update-says.failed')).toHaveText('Did not update. Run claude update in a terminal to see why.')
+  expect(asked).toBe(2)
 })
 
 // The Projects header in a sidebar dragged narrow (issue 1): + stays
@@ -1186,4 +1258,37 @@ test('the activity bar switches and hides the sidebar', async ({ page }, info) =
   await expect(tip).toHaveText('File explorer')
   const e = (await explorer.boundingBox())!
   expect(Math.round((await tip.boundingBox())!.x - (e.x + e.width))).toBe(6)
+})
+
+// The phone drawer: it covers the whole screen, the status bar and the
+// home bar included (the page under it is inset from both, simulated
+// here, since the test browser has no insets); the logo and the foot's
+// rows sit on the project rows' icon column and name edge; and the
+// composer's send is painted inset from the box's corner as + is.
+test('the phone drawer and composer line up with their edges', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the phone layout')
+  await openSession(page, quiet)
+  const send = await page.evaluate(() => {
+    const s = document.querySelector('.composer .send')!, box = s.closest('.composer-box')!
+    const b = s.getBoundingClientRect(), c = box.getBoundingClientRect(), w = parseFloat(getComputedStyle(s).borderRightWidth)
+    return { right: c.right - (b.right - w), bottom: c.bottom - (b.bottom - w) }
+  })
+  expect(send.right, 'send inset on the right').toBeGreaterThanOrEqual(8)
+  expect(send.bottom, 'send inset below').toBeGreaterThanOrEqual(8)
+  await page.addStyleTag({ content: '#root{padding-top:47px!important;height:calc(100dvh - 34px)!important}' })
+  await page.getByRole('button', { name: 'Show the sidebar', exact: true }).click()
+  const r = await page.evaluate(() => {
+    const p = document.querySelector('.explorer-panel')!, b = p.getBoundingClientRect()
+    const ink = (e: Element) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2 }
+    const text = (e: Element) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect().left }
+    const proj = p.querySelector('.folder-list .folder-row')!
+    return {
+      top: b.top, bottom: innerHeight - b.bottom,
+      icon: [ink(proj.querySelector('svg')!), ink(p.querySelector('.brand-mark')!), ...[...p.querySelectorAll('.drawer-foot .foot-row svg')].map(ink)].map(Math.round),
+      name: [text(proj.querySelector('.ellipsis, .grow, span:not(.lead)')!), text(p.querySelector('.brand-name')!), ...[...p.querySelectorAll('.drawer-foot .foot-row .grow')].map(text)].map(Math.round),
+    }
+  })
+  expect([r.top, r.bottom], 'drawer reaches the screen edges').toEqual([0, 0])
+  expect(new Set(r.icon).size, `icon centres ${r.icon}`).toBe(1)
+  expect(new Set(r.name).size, `name edges ${r.name}`).toBe(1)
 })

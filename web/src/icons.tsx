@@ -129,6 +129,7 @@ export const InfoIcon = named('info')
 // Other devices: a QR code, which is what the panel behind it shows.
 export const DevicesIcon = named('qr-code')
 export const SettingsIcon = named('settings')
+export const UpdateIcon = named('refresh-cw')
 export const SortIcon = named('arrow-down-wide-narrow')
 export const CollapseAllIcon = named("copy-minus")
 // The browser: on the model chip while a session has Chrome on.

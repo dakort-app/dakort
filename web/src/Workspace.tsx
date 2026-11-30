@@ -56,7 +56,7 @@ const useWide = () =>
 export function Workspace({ folder }: { folder: string }) {
   const sessions = useStore((s) => s.sessions)
   const loaded = useStore((s) => s.loaded)
-  const live = useStore((s) => s.live)
+  const live = useStore((s) => s.status)
   const mine = useMemo(() => sessions.filter((s) => sameFolder(s.folder, folder)), [sessions, folder])
   const all = useMemo(() => new Set(sessions.map((s) => s.id)), [sessions])
   const [saved, setSaved] = useState<Tabs>(() => loadTabs(folder))

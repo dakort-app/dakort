@@ -1278,9 +1278,14 @@ html.tab-dragging * {
   height: var(--icon);
 }
 @media (max-width: 899px) {
+  /* In the phone drawer the mark sits centred in the project icons'
+     column and the name on the project names' edge (the rows' 4 px
+     margin, 8 px padding, a 20 px icon and an 8 px gap). */
   .brand {
     min-height: var(--row-2);
     padding-top: 0;
+    padding-left: calc(var(--sp-1) + var(--sp-2) + (var(--icon-lg) - var(--icon)) / 2);
+    gap: calc(var(--sp-2) + (var(--icon-lg) - var(--icon)) / 2);
   }
 }
 
@@ -1296,6 +1301,19 @@ html.tab-dragging * {
   overflow-y: auto;
   overscroll-behavior: contain;
   background: inherit;
+}
+/* In the phone drawer the logo and the foot take room the list's
+   share does not count, and twenty projects shown pushed the files and
+   the foot off the screen: there the list gives way, the files keep a
+   few rows and the foot stays on screen. */
+@media (max-width: 899px) {
+  .folder-list {
+    flex-shrink: 1;
+    min-height: 0;
+  }
+  .explorer-panel .explorer {
+    min-height: calc(3 * var(--row));
+  }
 }
 /* "N more" opened says a project is being looked for, not a file: the
    list takes the panel, and Files keeps its header and a few rows. */
@@ -1966,11 +1984,15 @@ html.tab-dragging * {
   display: none;
 }
 @media (max-width: 899px) {
+  /* Fixed to the screen, not the page under the status bar: the drawer
+     and its scrim reach the screen's top and bottom edges, the drawer's
+     own content kept clear of the status bar and the home bar. */
   .explorer-panel {
     border-right: 0;
     background: var(--raised);
-    position: absolute;
+    position: fixed;
     inset: 0 auto 0 0;
+    padding-top: env(safe-area-inset-top);
     width: var(--drawer);
     z-index: 5;
     box-shadow: var(--shadow-3);
@@ -1999,7 +2021,7 @@ html.tab-dragging * {
 
   .drawer-back {
     display: block;
-    position: absolute;
+    position: fixed;
     inset: 0;
     z-index: 4; /* under the drawer, over everything else */
     background: var(--scrim);
@@ -2134,6 +2156,13 @@ button[data-tip] {
   /* A scrollbar that takes room (Chrome with a mouse) is matched on the
      left, so the column stays centred over the composer below it. */
   scrollbar-gutter: stable both-edges;
+  /* Transcript.tsx holds the reader's line itself, in every browser (Mobile
+     Safari has no anchoring); Chromium's own would correct it twice. */
+  overflow-anchor: none;
+}
+.scroll-pad {
+  height: 0;
+  flex-shrink: 0;
 }
 .transcript > * {
   max-width: var(--column);
@@ -3673,8 +3702,9 @@ button[data-tip] {
 /* Every reply keeps its Copy and time in view, muted (hidden until
    hovered, an older reply's row was an invisible button under the
    pointer). */
+/* In its item-wrap, as the saved reply that takes its place will be. */
 .reply.live {
-  margin: var(--sp-3) auto;
+  margin: 0;
 }
 /* Copy, under each reply: a quiet icon in a full-size target. */
 .reply-actions {
@@ -4174,6 +4204,13 @@ button[data-tip] {
   padding-left: var(--sp-3);
   border-left: 1px solid var(--line);
 }
+/* Over a working group's last few steps: how many went before. */
+.run-earlier {
+  display: flex;
+  align-items: center;
+  min-height: var(--row);
+  color: var(--faint);
+}
 .tool-body {
   display: flex;
   flex-direction: column;
@@ -4507,6 +4544,21 @@ button[data-tip] {
   .sheet-version a:hover {
     text-decoration: underline;
   }
+}
+/* The Claude CLI's version beside it; a failed update in red, its words in the tip. */
+.cli-version.failed {
+  color: var(--err);
+}
+/* Settings menu's Update Claude CLI and Codex CLI: what the run said, under its name. */
+.update-cli .update-says {
+  display: block;
+  font-size: var(--t-xs);
+  color: var(--faint);
+}
+.update-cli .update-says.failed {
+  color: var(--err);
+  white-space: normal;
+  max-width: 16rem;
 }
 /* A background task's news (it ended, a monitor printed) is a message to
    Claude that starts a turn: a bubble on the right, as a prompt's, but
@@ -5366,6 +5418,15 @@ button[data-tip] {
 .foot-row > svg {
   flex: none;
   color: var(--text-2);
+}
+/* The drawer's foot rows on the project rows' columns: the icon in the
+   project icons' column, the label on the project names' edge. */
+.drawer-foot .foot-row {
+  padding-left: var(--sp-2);
+}
+.drawer-foot .foot-row .lead {
+  width: auto;
+  padding-left: 0;
 }
 
 /* The filter of Open project: a lens at its start. */

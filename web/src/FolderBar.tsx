@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { activate } from './a11y'
 import { api, HTTPError, postJSON } from './api'
-import { releasesURL, useConfig } from './config'
+import { cliLabel, cliSays, refreshConfig, releasesURL, useConfig, type CLI, type CLIUpdate } from './config'
 import { StreamDot } from './Home'
 import { Mark } from './mark'
-import { CloseIcon, CopyIcon, DevicesIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, TerminalIcon } from './icons'
+import { CloseIcon, CopyIcon, DevicesIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, TerminalIcon, UpdateIcon } from './icons'
 import { copyText } from './clip'
 import { keepInView } from './PopMenu'
 import { busy, tasksTitle, working } from './live'
@@ -38,7 +38,7 @@ const foldedKey = 'dakort.foldersFolded'
 function useFolders(current: string) {
   const folders = useStore((s) => s.folders)
   const sessions = useStore((s) => s.sessions)
-  const live = useStore((s) => s.live)
+  const live = useStore((s) => s.status)
   const [picking, setPicking] = useState(false)
 
   const open = folders
@@ -391,6 +391,45 @@ export function DrawerFoot({ onDevices, onTerminal }: { onDevices: () => void; o
   )
 }
 
+// UpdateCLI runs a CLI's own update on the computer now (`claude update`,
+// `codex update`), the same run the service makes once a day (the CLIs
+// update themselves only when started in a terminal), and says what came
+// of it under its name, the menu kept open: the version, or the step to
+// take when it could not.
+export function UpdateCLI({ name }: { name: CLI['name'] }) {
+  const cfg = useConfig()
+  const [going, setGoing] = useState(false)
+  const [mine, setMine] = useState<CLIUpdate | null>(null)
+  if (!cfg.clis?.some((c) => c.name === name && c.found)) return null
+  const upd = mine ?? cfg.cliUpdates?.[name]
+  const says = going ? 'Updating…' : upd ? cliSays(upd) : ''
+  return (
+    <DropdownMenuItem
+      className={`update-cli update-${name}`}
+      aria-busy={going}
+      onSelect={async (e) => {
+        e.preventDefault()
+        if (going) return
+        setGoing(true)
+        try {
+          setMine(await postJSON<CLIUpdate>(`/api/cli/${name}/update`, {}))
+        } catch (err) {
+          setMine({ at: new Date().toISOString(), state: 'failed', said: err instanceof Error ? err.message : String(err), command: `${name} update` })
+        } finally {
+          setGoing(false)
+          refreshConfig(Date.now(), true) // the sheet's line, and a new version's models
+        }
+      }}
+    >
+      <UpdateIcon />
+      <span className="grow">
+        Update {cliLabel(name)}
+        {says && <span className={'update-says' + (!going && upd?.state === 'failed' ? ' failed' : '')}>{says}</span>}
+      </span>
+    </DropdownMenuItem>
+  )
+}
+
 // SettingsMenu holds what used to sit at the sidebar's foot: Other devices
 // and the theme, then the version, quiet, at the end (Linear's and Claude
 // desktop's account menu).
@@ -418,6 +457,8 @@ export function SettingsMenu({ onDevices, children, side = 'bottom' }: { onDevic
           <span className="grow">Dark mode</span>
           <SwitchLook on={dark} className="ml-4" />
         </DropdownMenuItem>
+        <UpdateCLI name="claude" />
+        <UpdateCLI name="codex" />
         {build && (
           <>
             <DropdownMenuSeparator />

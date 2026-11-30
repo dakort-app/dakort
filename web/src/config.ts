@@ -16,6 +16,31 @@ export type Config = {
   codex?: { models: CodexModel[]; defaultModel?: string; defaultEffort?: string }
   clis?: CLI[]
   autoUpdate?: boolean // the server installs newer releases by itself
+  // Each CLI's last update (the service's daily run or a click), by name.
+  // Absent before the first run.
+  cliUpdates?: Partial<Record<CLI['name'], CLIUpdate>>
+}
+
+// What came of an update: the versions before and after, the CLI's last
+// line, and when it is a package manager's to do or failed, the command
+// that does it in a terminal.
+export type CLIUpdate = { at: string; state: 'updated' | 'current' | 'managed' | 'failed'; was?: string; version?: string; said: string; command?: string }
+
+export const cliLabel = (name: CLI['name']) => (name === 'claude' ? 'Claude CLI' : 'Codex CLI')
+
+// cliSays is an update in a few words: the version it left, or the step
+// to take.
+export function cliSays(u: CLIUpdate): string {
+  switch (u.state) {
+    case 'updated':
+      return u.version ? `Updated to ${u.version}` : 'Updated'
+    case 'current':
+      return u.version ? `Up to date, ${u.version}` : 'Up to date'
+    case 'managed':
+      return 'Your package manager updates it.' + (u.command ? ` Run ${u.command} in a terminal.` : '')
+    default:
+      return `Did not update. Run ${u.command || 'the update'} in a terminal to see why.`
+  }
 }
 
 // A CLI the app runs: whether it is installed here and, if not, the
@@ -39,8 +64,8 @@ export const onConfig = (fn: (c: Config) => void) => {
   return () => void listeners.delete(fn)
 }
 let asked = 0
-export function refreshConfig(now = Date.now()) {
-  if (now - asked < 60_000) return
+export function refreshConfig(now = Date.now(), force = false) {
+  if (!force && now - asked < 60_000) return
   asked = now
   getJSON<Config>('/api/config')
     .then((c) => {

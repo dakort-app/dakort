@@ -4,7 +4,7 @@ import { tipPath } from './FolderBar'
 import { api, getJSON } from './api'
 import { ago, baseName, folderHash, parentPath } from './route'
 import { CloseIcon, FolderIcon, Icon, ProjectIcon, SearchIcon } from './icons'
-import { releasesURL } from './config'
+import { cliLabel, cliSays, releasesURL, useConfig } from './config'
 import { refreshLists, useStore } from './store'
 import { ErrorMark } from './ToolView'
 import type { Folder, Session } from './types'
@@ -84,6 +84,10 @@ export function OpenFolder(props: { onClose: () => void }) {
   const folders = useStore((s) => s.folders)
   const sessions = useStore((s) => s.sessions)
   const build = useStore((s) => s.build) // the one place the version shows, with the projects header's tooltip
+  // And the CLIs', from their last update: what each said
+  // in its tip, and a failure in words (an install that cannot update
+  // itself stays behind otherwise, unseen).
+  const upd = useConfig().cliUpdates
   const [q, setQ] = useState('')
   const [err, setErr] = useState<Fault | null>(null)
   const [browsing, setBrowsing] = useState(false)
@@ -136,6 +140,18 @@ export function OpenFolder(props: { onClose: () => void }) {
               <a href={releasesURL} target="_blank" rel="noopener noreferrer">
                 Dakort {build}
               </a>
+              {(['claude', 'codex'] as const).map((name) => {
+                const u = upd?.[name]
+                if (!u) return null
+                const failed = u.state === 'failed'
+                const checked = `(checked ${ago(u.at) === 'now' ? 'just now' : ago(u.at) + ' ago'})`
+                return (
+                  <span key={name} className={cn('cli-version', failed && 'failed')} title={[u.state === 'updated' && u.was ? `Updated from ${u.was} to ${u.version}` : u.said, checked, u.state === 'managed' ? cliSays(u) : ''].filter(Boolean).join(' ')}>
+                    {' · '}
+                    {failed ? `${cliLabel(name)} ${cliSays(u).replace(/^D/, 'd')}` : `${cliLabel(name)} ${u.version ?? ''}`.trim()}
+                  </span>
+                )
+              })}
             </span>
           </div>
         )}

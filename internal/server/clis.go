@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -35,6 +37,22 @@ func look(path *string, at *time.Time, find func() (string, error)) string {
 		*path, _ = find()
 	}
 	return *path
+}
+
+// forgetIfGone looks for a CLI again when its program is gone (an npm
+// update can move the one inside its folder).
+func (c *cliPaths) forgetIfGone(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	path, at := &c.claude, &c.claudeLook
+	if name == "codex" {
+		path, at = &c.codex, &c.codexLook
+	}
+	if filepath.IsAbs(*path) {
+		if _, err := os.Stat(*path); err != nil {
+			*path, *at = "", time.Time{}
+		}
+	}
 }
 
 // Claude is claude's program, empty when not installed.

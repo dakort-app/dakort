@@ -41,6 +41,7 @@ test('a big session at phone size, with older pages loading in place', async ({ 
   // was.
   for (let step = 0; step < 4; step++) {
     const r = await box.evaluate(async (el, stopShort) => {
+      el.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
       el.scrollTop = stopShort ? 1.5 * el.clientHeight : 0
       await new Promise((r) => requestAnimationFrame(r))
       const boxTop = el.getBoundingClientRect().top
@@ -269,7 +270,7 @@ test('a reloaded page asks for the snapshot of running turns', async ({ page }) 
 test('images open in a popup', async ({ page }, info) => {
   await openSession(page, (l) => l[0])
   const thumb = page.locator('.transcript .thumb').last()
-  for (let i = 0; i < 10 && !(await thumb.count()); i++) await page.locator('.transcript').evaluate((el) => (el.scrollTop = 0)).then(() => page.waitForTimeout(800))
+  for (let i = 0; i < 10 && !(await thumb.count()); i++) await page.locator('.transcript').evaluate((el) => (el.dispatchEvent(new WheelEvent('wheel', { bubbles: true })), (el.scrollTop = 0))).then(() => page.waitForTimeout(800))
   test.skip(!(await thumb.count()), 'no image in the loaded part of the session')
   await thumb.scrollIntoViewIfNeeded()
   const tb = (await thumb.boundingBox())!
@@ -1317,6 +1318,7 @@ test('scrolling up through a long session never jumps', async ({ page }) => {
       const j = w.jump
       w.jumpCheck('between scrolls')
       const top = box.scrollTop
+      box.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
       box.scrollBy(0, -dy)
       const moved = top - box.scrollTop
       const b = bottom(j.key)!
@@ -1364,6 +1366,269 @@ test('scrolling up through a long session never jumps', async ({ page }) => {
   expect(j.moved, 'the checks scrolled').toBeGreaterThan(3000)
   expect(await box.evaluate((el) => el.querySelectorAll('[data-anchor^="madetest-"]').length), 'older rows loaded').toBeGreaterThan(60)
   expect(j.drift).toEqual([])
+})
+
+// A reader who scrolls up while a reply streams keeps their line: as the
+// reply grows below them, and when the turn ends and its live preview
+// gives way to the saved reply (with its time over it and its Copy row,
+// the working line gone), which once moved the view. Following holds the
+// end until they leave it.
+test('a reply read while it streams holds the line through its end', async ({ page }) => {
+  test.setTimeout(60_000)
+  const s = await openSession(page, quiet)
+  const at = (i: number) => new Date(Date.now() - (60 - i) * 60_000).toISOString()
+  const rows: object[] = []
+  const row = (uuid: string, role: string, text: string) => ({ offset: rows.length * 100, end: rows.length * 100 + 100, time: at(rows.length), uuid, role, blocks: [{ type: 'text', text }] })
+  for (let i = 0; i < 20; i++) {
+    rows.push(row(`madetest-hp${i}`, 'user', `madetest question ${i}`))
+    rows.push(row(`madetest-ha${i}`, 'assistant', `Answer ${i}. ` + 'Words to wrap. '.repeat(30)))
+  }
+  rows.push(row('madetest-hq', 'user', 'madetest the question being answered'))
+  const end = rows.length * 100
+  const paras = Array.from({ length: 14 }, (_, k) => `Streamed paragraph ${k}. ` + 'More words to read. '.repeat(12 + (k % 4)))
+  const last = { offset: end, end: end + 100, time: new Date().toISOString(), uuid: 'madetest-hfinal', role: 'assistant', blocks: [{ type: 'text', text: paras.join('\n\n') }] }
+  let saved = false
+  await page.route(new RegExp(`/api/sessions/${s.id}/rows`), (route) => {
+    const u = new URL(route.request().url())
+    if (!u.searchParams.has('after')) return route.fulfill({ json: { rows, atStart: true, next: end } })
+    if (saved && Number(u.searchParams.get('after')) < end + 100) return route.fulfill({ json: { rows: [last], next: end + 100 } })
+    return route.fulfill({ json: { rows: [], next: saved ? end + 100 : end } })
+  })
+  await page.reload()
+  await page.locator('.transcript [data-key="madetest-hq"]').waitFor()
+  const play = (ev: object) => page.evaluate((ev) => (window as any).dakort.stream.onEvent(ev), ev)
+  const box = page.locator('.transcript')
+  const gap = () => box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
+
+  await play({ type: 'turn', session: s.id, state: 'running' })
+  for (let k = 0; k < 8; k++) {
+    await play({ type: 'delta', session: s.id, index: 0, kind: 'text', text: (k ? '\n\n' : '') + paras[k] })
+    await page.waitForTimeout(60)
+    expect(await gap(), `following the reply as it prints, paragraph ${k}`).toBeLessThanOrEqual(2)
+    // The browser moves the view up, with no hand on it (a code block or
+    // image swapping its size clamps it): still following.
+    if (k === 4) {
+      await box.evaluate((el) => el.scrollBy(0, -40))
+      await page.waitForTimeout(100)
+    }
+  }
+
+  // The reader goes up a little, onto a paragraph of the reply, and keeps
+  // their eyes on it.
+  await box.evaluate((el) => (el.dispatchEvent(new WheelEvent('wheel', { bubbles: true })), el.scrollBy(0, -260)))
+  await page.waitForTimeout(100)
+  const mark = await box.evaluate((el) => {
+    const top = el.getBoundingClientRect().top
+    const p = [...el.querySelectorAll('.reply.live .md > p')].find((p) => p.getBoundingClientRect().top >= top)!
+    return (p.textContent ?? '').slice(0, 24)
+  })
+  const where = () =>
+    box.evaluate((el, mark) => {
+      const p = [...el.querySelectorAll('.md > p')].findLast((p) => (p.textContent ?? '').startsWith(mark))
+      return p ? p.getBoundingClientRect().top - el.getBoundingClientRect().top : NaN
+    }, mark)
+  const start = await where()
+  const drift: string[] = []
+  const look = async (why: string) => {
+    const now = await where()
+    if (!(Math.abs(now - start) <= 1)) drift.push(`${why}: moved ${Math.round(now - start)} px`)
+  }
+  for (let k = 8; k < paras.length; k++) {
+    await play({ type: 'delta', session: s.id, index: 0, kind: 'text', text: '\n\n' + paras[k] })
+    await page.waitForTimeout(60)
+    await look(`paragraph ${k} printed`)
+  }
+
+  // The turn ends: the saved reply is announced and fetched, the turn
+  // reports done, and a held preview goes 5 s after at most.
+  saved = true
+  await play({ type: 'appended', session: s.id, kind: 'assistant', uuid: 'madetest-hfinal' })
+  await page.waitForTimeout(100)
+  await look('the saved reply announced')
+  await play({ type: 'turn', session: s.id, state: 'done', result: { ok: true } })
+  for (let i = 0; i < 30; i++) {
+    await page.waitForTimeout(200)
+    await look(`${i * 200} ms after the end`)
+  }
+  await expect(box.locator('.working')).toHaveCount(0)
+  await expect(box.locator('[data-key="madetest-hfinal"]')).toHaveCount(1)
+  expect(drift).toEqual([])
+
+  // Back down to the end, by hand: following again.
+  await box.evaluate((el) => (el.dispatchEvent(new WheelEvent('wheel', { bubbles: true })), el.scrollTo(0, el.scrollHeight)))
+  await page.waitForTimeout(100)
+  expect(await gap()).toBeLessThanOrEqual(2)
+})
+
+// Typing a prompt, the composer growing a line at a time, leaves the
+// transcript at its end with no move in between: the box was measured by
+// shrinking it to nothing, the transcript grew for that moment, and the
+// browser pulled the view in and left it short.
+test('typing a prompt does not move the transcript', async ({ page }) => {
+  const s = await openSession(page, quiet)
+  const at = (i: number) => new Date(Date.now() - (60 - i) * 60_000).toISOString()
+  const rows: object[] = []
+  const row = (uuid: string, role: string, text: string) => ({ offset: rows.length * 100, end: rows.length * 100 + 100, time: at(rows.length), uuid, role, blocks: [{ type: 'text', text }] })
+  for (let i = 0; i < 12; i++) {
+    rows.push(row(`madetest-tp${i}`, 'user', `madetest question ${i}`))
+    rows.push(row(`madetest-ta${i}`, 'assistant', `Answer ${i}. ` + 'Words to wrap. '.repeat(30)))
+  }
+  const end = rows.length * 100
+  await page.route(new RegExp(`/api/sessions/${s.id}/rows`), (route) => {
+    const u = new URL(route.request().url())
+    if (!u.searchParams.has('after')) return route.fulfill({ json: { rows, atStart: true, next: end } })
+    return route.fulfill({ json: { rows: [], next: end } })
+  })
+  await page.reload()
+  const box = page.locator('.transcript')
+  await box.locator('[data-key="madetest-ta11"]').waitFor()
+  await page.waitForTimeout(300)
+  await box.evaluate((el) => {
+    const w = window as any
+    w.typedMoves = []
+    el.addEventListener('scroll', () => w.typedMoves.push(Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)))
+  })
+  const ta = page.locator('.composer textarea')
+  await ta.click()
+  for (let i = 0; i < 4; i++) {
+    await ta.pressSequentially('madetest a line that is long enough to wrap in the box ', { delay: 5 })
+    await ta.press('Shift+Enter')
+  }
+  await page.waitForTimeout(200)
+  const moves: number[] = await page.evaluate(() => (window as any).typedMoves)
+  expect(moves.filter((g) => g > 2), 'views left short of the end while typing (px from it)').toEqual([])
+  expect(await box.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(2)
+  await ta.fill('')
+})
+
+// The tool calls a turn is working through show as they go: their group
+// open one level, the last five steps with a count of the ones before. It
+// closes once text prints after it, and a group closed by hand stays so.
+test('a working group of tool calls shows its steps, then closes', async ({ page }) => {
+  const s = await openSession(page, quiet)
+  const time = new Date(Date.now() - 60_000).toISOString()
+  const ids = Array.from({ length: 7 }, (_, i) => `madetest-u${i}`)
+  const rows = [
+    { offset: 0, end: 100, time, uuid: 'madetest-wp', role: 'user', blocks: [{ type: 'text', text: 'madetest do the work' }] },
+    { offset: 100, end: 200, time, uuid: 'madetest-wa', role: 'assistant', blocks: ids.map((id, i) => ({ type: 'tool_use', id, name: 'Bash', input: { command: `echo ${i}`, description: `madetest step ${i}` } })) },
+    { offset: 200, end: 300, time, uuid: 'madetest-wr', role: 'user', blocks: ids.map((id) => ({ type: 'tool_result', id, text: 'ok', isError: false })) },
+  ]
+  await page.route(new RegExp(`/api/sessions/${s.id}/rows`), (route) => {
+    const u = new URL(route.request().url())
+    if (!u.searchParams.has('after')) return route.fulfill({ json: { rows, atStart: true, next: 300 } })
+    return route.fulfill({ json: { rows: [], next: 300 } })
+  })
+  await page.reload()
+  const t = page.locator('.transcript')
+  const run = t.locator('.run-line').last()
+  await expect(run).toHaveAttribute('aria-expanded', 'false') // no turn: closed
+  const play = (ev: object) => page.evaluate((ev) => (window as any).dakort.stream.onEvent(ev), ev)
+  await play({ type: 'turn', session: s.id, state: 'running' })
+  await expect(run).toHaveAttribute('aria-expanded', 'true')
+  const body = t.locator('.tool-run-body').last()
+  await expect(body.locator('.run-earlier')).toHaveText('+2 earlier')
+  await expect(body.locator('.tool-line')).toHaveCount(5)
+  await expect(body.locator('.tool-line').last()).toContainText('madetest step 6')
+  // Text after it: closed.
+  await play({ type: 'delta', session: s.id, index: 0, kind: 'text', text: 'madetest all done' })
+  await expect(run).toHaveAttribute('aria-expanded', 'false')
+  await play({ type: 'turn', session: s.id, state: 'done', result: { ok: true } })
+  // Opened by hand, it shows every step, and stays open through a turn.
+  await run.click()
+  await expect(body.locator('.tool-line')).toHaveCount(7)
+  await play({ type: 'turn', session: s.id, state: 'running' })
+  await play({ type: 'delta', session: s.id, index: 0, kind: 'text', text: 'madetest more' })
+  await expect(run).toHaveAttribute('aria-expanded', 'true')
+  await play({ type: 'turn', session: s.id, state: 'done', result: { ok: true } })
+})
+
+// A prompt sent shows at once; when its row lands (the CLI took it) the
+// saved prompt takes its place without the page moving: same place, same
+// look. Sent 10 minutes after the last reply, so it has a time over it.
+test('a sent prompt stays put when its row lands', async ({ page }) => {
+  const s = await openSession(page, quiet)
+  const old = new Date(Date.now() - 10 * 60_000).toISOString()
+  const rows: any[] = []
+  for (let i = 0; i < 8; i++) {
+    rows.push({ offset: rows.length * 100, end: rows.length * 100 + 100, time: old, uuid: `madetest-lp${i}`, role: 'user', blocks: [{ type: 'text', text: `madetest question ${i}` }] })
+    rows.push({ offset: rows.length * 100, end: rows.length * 100 + 100, time: old, uuid: `madetest-la${i}`, role: 'assistant', blocks: [{ type: 'text', text: `Answer ${i}. ` + 'Words to wrap. '.repeat(30) }] })
+  }
+  const end = rows.length * 100
+  let landed: any = null
+  await page.route(new RegExp(`/api/sessions/${s.id}/rows`), (route) => {
+    const u = new URL(route.request().url())
+    if (!u.searchParams.has('after')) return route.fulfill({ json: { rows, atStart: true, next: end } })
+    if (landed) return route.fulfill({ json: { rows: [landed], next: end + 100 } })
+    return route.fulfill({ json: { rows: [], next: end } })
+  })
+  let promptId = ''
+  await page.route(`**/api/sessions/${s.id}/send`, (route) => {
+    promptId = route.request().postDataJSON().promptId
+    return route.fulfill({ status: 202, json: { session: s.id, promptId } })
+  })
+  await page.reload()
+  const box = page.locator('.transcript')
+  await box.locator('[data-key="madetest-la7"]').waitFor()
+  const text = 'madetest the prompt being sent'
+  await page.locator('.composer textarea').fill(text)
+  await page.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(() => promptId).not.toBe('')
+  const play = (ev: object) => page.evaluate((ev) => (window as any).dakort.stream.onEvent(ev), ev)
+  // Where the prompt's bubble is, its look, and the page's height.
+  const look = () =>
+    box.evaluate((el, text) => {
+      const b = [...el.querySelectorAll('.prompt')].findLast((p) => (p.textContent ?? '').includes(text))!
+      const r = b.getBoundingClientRect()
+      return { top: Math.round(r.top), bottom: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight), opacity: getComputedStyle(b).opacity, h: Math.round(el.scrollHeight) }
+    }, text)
+  await page.waitForTimeout(300)
+  const sent = await look()
+  await play({ type: 'turn', session: s.id, state: 'running', promptId })
+  await page.waitForTimeout(300)
+  const before = await look()
+  expect(before.top, 'the prompt moved as the turn started').toBe(sent.top)
+  landed = { offset: end, end: end + 100, time: new Date().toISOString(), uuid: 'madetest-lnew', role: 'user', blocks: [{ type: 'text', text }] }
+  await play({ type: 'appended', session: s.id, kind: 'user', uuid: 'madetest-lnew', promptId })
+  await expect(box.locator('[data-key="madetest-lnew"]')).toHaveCount(1)
+  await page.waitForTimeout(300)
+  const after = await look()
+  expect(after.top, 'the prompt moved').toBe(before.top)
+  expect(after.opacity).toBe(before.opacity)
+  await play({ type: 'turn', session: s.id, state: 'done', result: { ok: true } })
+})
+
+// Sending, the turn starts before the prompt's row is in: the reply before
+// it keeps its Copy line meanwhile (it went for that moment). The send is
+// answered here, so no CLI runs.
+test('a reply keeps its Copy line while the next prompt is on its way', async ({ page }) => {
+  const s = await openSession(page, quiet)
+  const time = new Date(Date.now() - 60_000).toISOString()
+  const rows = [
+    { offset: 0, end: 100, time, uuid: 'madetest-cp', role: 'user', blocks: [{ type: 'text', text: 'madetest question' }] },
+    { offset: 100, end: 200, time, uuid: 'madetest-ca', role: 'assistant', blocks: [{ type: 'text', text: 'madetest answer' }] },
+  ]
+  await page.route(new RegExp(`/api/sessions/${s.id}/rows`), (route) => {
+    const u = new URL(route.request().url())
+    if (!u.searchParams.has('after')) return route.fulfill({ json: { rows, atStart: true, next: 200 } })
+    return route.fulfill({ json: { rows: [], next: 200 } })
+  })
+  let promptId = ''
+  await page.route(`**/api/sessions/${s.id}/send`, (route) => {
+    promptId = route.request().postDataJSON().promptId
+    return route.fulfill({ status: 202, json: { session: s.id, promptId } })
+  })
+  await page.reload()
+  const reply = page.locator('.transcript [data-key="madetest-ca"]')
+  await expect(reply.locator('.copy-btn')).toHaveCount(1)
+  const ta = page.locator('.composer textarea')
+  await ta.fill('madetest next')
+  await page.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(() => promptId).not.toBe('')
+  await page.evaluate((ev) => (window as any).dakort.stream.onEvent(ev), { type: 'turn', session: s.id, state: 'running', promptId })
+  await expect(page.locator('.transcript .working')).toHaveCount(1)
+  await expect(reply.locator('.copy-btn')).toHaveCount(1)
+  await page.evaluate((ev) => (window as any).dakort.stream.onEvent(ev), { type: 'turn', session: s.id, state: 'done', result: { ok: true } })
+  await page.unroute(`**/api/sessions/${s.id}/send`)
 })
 
 // A turn cut off by Interrupted says when, muted beside the word (it has

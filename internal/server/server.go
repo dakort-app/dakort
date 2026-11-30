@@ -30,6 +30,7 @@
 //	GET  /api/events?last=ID                   the event stream (Server-Sent Events)
 //	GET  /api/assets/{name}                    an image or PDF a row refers to
 //	POST /api/restart                          restart for a new build once no turn runs (restart.go)
+//	POST /api/cli/{name}/update                runs `claude update` or `codex update` now; answers what came of it (cliupdate.go)
 //	GET  /api/commands?folder=F                the slash commands the composer offers (commands.go)
 //	GET  /                                     the UI
 //
@@ -92,24 +93,25 @@ type Config struct {
 	Token      string
 	Index      *index.Index
 	Assets     transcript.Dir
-	ClaudeBin  string        // found on PATH or in ~/.local/bin when empty
-	CodexBin   string        // found on PATH (the npm script's real program) when empty
-	CLIEnv     []string      // added to a sign-in command's environment; tests point the CLIs' config folders elsewhere
-	MaxTurns   int           // concurrent CLI processes; 3 when zero
-	Folders    string        // the open-folder list's file; in memory only when empty
-	Moves      string        // the folder renames (move.go); in memory only when empty
-	Seen       string        // how far each session has been read (seen.go); in memory only when empty
-	Tabs       string        // each folder's open tabs (tabs.go); in memory only when empty
-	Password   string        // the password hash's file; no password login when empty
-	Trash      string        // where deleted sessions go; deleting is off when empty
-	Settings   string        // per-session model, effort, mode, Ultracode; memory only when empty
-	PingEvery  time.Duration // pingEvery when zero
-	Restart    func()        // called once no turn runs after POST /api/restart; that route is off when nil
-	Compact    CompactConfig // idle compaction (compact.go); off unless On
-	Release    ReleaseConfig // the notice of a newer release (release.go); off unless On
-	WarmModels bool          // ask the CLIs for their model lists at start, for the picker
-	Version    string        // the build, told to every page in its snapshot (a page from an older build reloads itself)
-	Devices    func() Devices // where other devices reach this computer (devices.go); nothing known when nil
+	ClaudeBin  string          // found on PATH or in ~/.local/bin when empty
+	CodexBin   string          // found on PATH (the npm script's real program) when empty
+	CLIEnv     []string        // added to a sign-in command's environment; tests point the CLIs' config folders elsewhere
+	MaxTurns   int             // concurrent CLI processes; 3 when zero
+	Folders    string          // the open-folder list's file; in memory only when empty
+	Moves      string          // the folder renames (move.go); in memory only when empty
+	Seen       string          // how far each session has been read (seen.go); in memory only when empty
+	Tabs       string          // each folder's open tabs (tabs.go); in memory only when empty
+	Password   string          // the password hash's file; no password login when empty
+	Trash      string          // where deleted sessions go; deleting is off when empty
+	Settings   string          // per-session model, effort, mode, Ultracode; memory only when empty
+	PingEvery  time.Duration   // pingEvery when zero
+	Restart    func()          // called once no turn runs after POST /api/restart; that route is off when nil
+	Compact    CompactConfig   // idle compaction (compact.go); off unless On
+	Release    ReleaseConfig   // the notice of a newer release (release.go); off unless On
+	CLIUpdate  CLIUpdateConfig // a daily `claude update` (cliupdate.go); off unless On
+	WarmModels bool            // ask the CLIs for their model lists at start, for the picker
+	Version    string          // the build, told to every page in its snapshot (a page from an older build reloads itself)
+	Devices    func() Devices  // where other devices reach this computer (devices.go); nothing known when nil
 }
 
 type Server struct {
@@ -136,11 +138,12 @@ type Server struct {
 	cmds    commandCache // the "/" menu per folder (commands.go)
 	claude  claudeCache  // the Claude model list (claudeinfo.go)
 	codex   codexCache   // the Codex model list (codexinfo.go)
+	cliUpd  cliUpdates   // the CLIs' last updates (cliupdate.go)
 	signins signIns      // sign-ins run from the page (signin.go)
 	terms   terms        // the page's terminals (terms.go)
 	repos   repoCache    // the repositories found below each folder (git.go)
 
-	autoUpdate bool // newer releases are installed by this server itself (release.go); told to the page
+	autoUpdate bool           // newer releases are installed by this server itself (release.go); told to the page
 	devices    func() Devices // the Other devices panel's addresses (devices.go)
 
 	stop      chan struct{}
@@ -192,6 +195,12 @@ func New(c Config) *Server {
 	if c.Release.On {
 		s.done.Add(1)
 		go s.releaseLoop(c.Release.withDefaults())
+	}
+	c.CLIUpdate = c.CLIUpdate.withDefaults()
+	s.cliUpd.run, s.cliUpd.codex = c.CLIUpdate.Run, c.CLIUpdate.Codex // the Settings menu's Update runs it too, on any server
+	if c.CLIUpdate.On {
+		s.done.Add(1)
+		go s.cliUpdateLoop(c.CLIUpdate)
 	}
 	return s
 }
@@ -258,6 +267,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/signin/cancel", s.signInCancel)
 	mux.HandleFunc("GET /api/commands", s.commands)
 	mux.HandleFunc("POST /api/restart", s.restartWhenIdle)
+	mux.HandleFunc("POST /api/cli/{name}/update", s.cliUpdateNow)
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("GET /api/git", s.gitStatus)
 	mux.HandleFunc("GET /api/git/diff", s.gitDiff)

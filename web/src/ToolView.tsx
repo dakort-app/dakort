@@ -83,13 +83,19 @@ export function ToolRow({ use, result, live }: { use: Block; result?: Block; liv
 // ToolRun is a run of calls on one line, with its worst status (a failure
 // over a running call over passed); open, the calls (and the
 // thinking between them) as they were.
-export function ToolRun({ parts, render }: { parts: Part[]; render: (p: Part, i: number) => ReactNode }) {
-  // Closed until tapped, running or not: open, a turn's commands buried
-  // its prose.
-  const [open, setOpen] = useState(false)
+// While the turn works in it (working), it is open one level, its steps as
+// one-line rows, the last few only: there was no sign of what went on
+// without a tap. It closes once, as text starts after it or the turn
+// ends: open for good, a turn's commands buried its prose. Opened or
+// closed by hand, it stays as left.
+const runShows = 5
+export function ToolRun({ parts, render, working }: { parts: Part[]; render: (p: Part, i: number) => ReactNode; working?: boolean }) {
+  const [mine, setMine] = useState<boolean | null>(null)
+  const open = mine ?? !!working
+  const cut = mine === null && working && parts.length > runShows ? parts.length - runShows : 0
   const s = summary(parts)
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className={'tool-run' + (open ? ' open' : '')}>
+    <Collapsible open={open} onOpenChange={setMine} className={'tool-run' + (open ? ' open' : '')}>
       <CollapsibleTrigger asChild>
       <button type="button" className="tool-line run-line">
         <Chevron />
@@ -114,7 +120,10 @@ export function ToolRun({ parts, render }: { parts: Part[]; render: (p: Part, i:
         </span>
       </button>
       </CollapsibleTrigger>
-      <CollapsibleContent className="tool-run-body">{parts.map(render)}</CollapsibleContent>
+      <CollapsibleContent className="tool-run-body">
+        {cut > 0 && <div className="run-earlier">+{cut} earlier</div>}
+        {parts.slice(cut).map((p, i) => render(p, cut + i))}
+      </CollapsibleContent>
     </Collapsible>
   )
 }

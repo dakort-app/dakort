@@ -1,9 +1,47 @@
-# Dakort
+<p align="center">
+  <img src="docs/brand/banner.png" width="860" alt="Dakort">
+</p>
 
-All your Claude Code and Codex projects in one light window, with the
-files beside the agent.
+<p align="center">
+  <b>All your Claude Code and Codex projects in one light window,<br>with the files beside the agent.</b>
+</p>
 
-<img src="docs/dakort.gif" width="800" alt="Two projects; a prompt; Claude adds a query parameter and a test while main.go updates beside the conversation; the same session on a phone">
+<p align="center">
+  <a href="https://github.com/dakort-app/dakort/releases/latest"><img src="https://img.shields.io/github/v/release/dakort-app/dakort?style=flat-square&color=c7f24f&labelColor=14170e" alt="Latest release"></a>
+  <a href="https://github.com/dakort-app/dakort/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dakort-app/dakort/ci.yml?branch=main&style=flat-square&labelColor=14170e&label=ci" alt="CI"></a>
+  <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-14170e?style=flat-square" alt="macOS, Windows, Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dakort-app/dakort?style=flat-square&color=c7f24f&labelColor=14170e" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#what-you-get">Features</a> ·
+  <a href="#questions">FAQ</a> ·
+  <a href="https://github.com/dakort-app/dakort/discussions">Discussions</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
+  <img src="docs/hero.png" width="860" alt="Dakort on a laptop, half light and half dark: a Claude Code session with the file it changed open beside it, and the same session on two phones, dark and light">
+</p>
+
+## Quick start
+
+```sh
+# macOS
+brew install dakort-app/tap/dakort && dakort setup
+
+# Windows (Scoop)
+scoop bucket add dakort https://github.com/dakort-app/scoop-bucket
+scoop install dakort; dakort setup
+
+# Linux: a .deb, .rpm or .tar.gz from the release page, then
+dakort setup
+```
+
+`dakort setup` starts Dakort when you log in and opens it in your
+browser. You need Claude Code or Codex installed and signed in. More in
+[Install](#install).
 
 Dakort is a small server on your own computer and a page in your browser.
 Each project is a browser tab.
@@ -17,6 +55,10 @@ phone over Tailscale.
 
 A session started in a terminal appears in Dakort, and one started in
 Dakort can be resumed in the terminal.
+
+## See it work
+
+<img src="docs/dakort.gif" width="860" alt="Two projects; a prompt; Claude adds a query parameter and a test while main.go updates beside the conversation; the same session on a phone">
 
 ## Why
 
@@ -338,6 +380,17 @@ recompiles, with SyncTeX both ways:
 
 <img src="docs/dakort-latex.gif" width="800" alt="Claude fixes two typos in a .tex file and recompiles; the PDF beside it updates">
 
+## Community
+
+- **Questions, setups, ideas:** [Discussions](https://github.com/dakort-app/dakort/discussions)
+- **Bugs:** [Issues](https://github.com/dakort-app/dakort/issues/new/choose)
+- **Pull requests:** welcome, see [CONTRIBUTING.md](CONTRIBUTING.md)
+
+If Dakort saves you a few windows, a star helps other people find it.
+
+Dakort is an independent project. It is not affiliated with Anthropic or
+OpenAI. Claude Code and Codex are their trademarks.
+
 ## License
 
-MIT.
+[MIT](LICENSE).

@@ -443,12 +443,18 @@ textarea {
 .dot.warn {
   background-color: var(--warn);
 }
-/* The dot, the still ring and the turning ring are one diameter (--mark)
-   wherever they stand: project rows, tabs, tool rows, group headers. */
+/* The dot and the still ring are one diameter (--mark) wherever they
+   stand: project rows, tabs, group headers. A session at work is the dot
+   breathing slowly, never a turning ring: a spinner reads as stuck. */
 .dot.run {
-  border: 1.5px solid var(--run);
-  border-right-color: transparent;
-  animation: spin 1s linear infinite;
+  background-color: var(--run);
+  animation: pulse 2.4s ease-in-out infinite;
+}
+/* A call at work is a still grey dot that turns green or red as it ends:
+   nothing moves, and green keeps meaning passed. */
+.dot.quiet {
+  background-color: var(--faint);
+  opacity: 0.5; /* lighter than the faint words: there, not calling */
 }
 /* Finished unseen (a project row, a tab) and a call that passed share
    the accent's green dot; a call that failed, the same dot in red. */
@@ -458,7 +464,7 @@ textarea {
 /* A solid disc reads larger than a ring of the same diameter, so the
    solid ones paint inside a hairline of padding: same box, same line,
    the same size to the eye. */
-.dot:is(.ok, .warn, .unread, .done, .failed) {
+.dot:is(.ok, .warn, .unread, .done, .failed, .run, .quiet) {
   padding: var(--mark-inset);
   background-clip: content-box;
 }
@@ -3011,21 +3017,15 @@ button[data-tip] {
   color: var(--text-2);
   cursor: default;
 }
-/* The running ring: a 3/4 arc turning (still under reduced motion). */
+/* Loading: the breathing dot the tabs use, not a turning ring. */
 .slash-loading::before {
   content: '';
   flex: none;
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-  border: 2px solid var(--run);
-  border-right-color: transparent;
+  width: var(--mark);
+  height: var(--mark);
+  background-color: var(--run);
   border-radius: 50%;
-  animation: menu-spin 1s linear infinite;
-}
-@keyframes menu-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: pulse 2.4s ease-in-out infinite;
 }
 @media (max-width: 600px) {
   .slash-row {
@@ -4209,7 +4209,13 @@ button[data-tip] {
   display: flex;
   align-items: center;
   min-height: var(--row);
+  /* In the rows' size, its words in line with theirs (past a chevron and
+     a mark, each a gap apart). */
+  padding-left: calc(2 * (var(--icon-sm) + var(--sp-2)));
   color: var(--faint);
+  font-size: var(--t-ui);
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
 }
 .tool-body {
   display: flex;

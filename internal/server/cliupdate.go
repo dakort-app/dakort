@@ -317,7 +317,7 @@ func installedWith(name, bin string) installer {
 	if real, err := filepath.EvalSymlinks(bin); err == nil {
 		bin = real
 	}
-	p := strings.ToLower(filepath.ToSlash(bin))
+	p := strings.ToLower(strings.ReplaceAll(bin, `\`, "/")) // a Windows path reads the same on any system
 	pkg := map[string]string{"claude": "@anthropic-ai/claude-code", "codex": "@openai/codex"}[name]
 	switch {
 	case strings.Contains(p, "/winget/"):

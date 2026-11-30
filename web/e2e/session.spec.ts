@@ -68,7 +68,8 @@ test('a big session at phone size, with older pages loading in place', async ({ 
   }
 })
 
-// The mode chip offers VS Code's four modes plus Bypass, and shows the mode
+// The mode chip offers Manual, Plan, Auto and Bypass (Edit automatically
+// and Don't ask only to a session in them), and shows the mode
 // the session's transcript says it last ran with (a terminal's "auto" once
 // came up as the global default, "Ask before edits"). A quiet session whose
 // last mode the list found: the index reads 4 MB back for it (usedMax), and
@@ -84,9 +85,7 @@ test('the mode chip shows what the session last ran with', async ({ page }) => {
   await chip.click()
   const rows = page.locator('.mode-menu .picker-panel [role=option]')
   expect(await rows.locator('.opt-label').allTextContents()).toEqual(
-    last === 'dontAsk'
-      ? ['Manual', 'Edit automatically', 'Plan', 'Auto', 'Bypass permissions', "Don't ask"]
-      : ['Manual', 'Edit automatically', 'Plan', 'Auto', 'Bypass permissions'],
+    ['Manual', ...(last === 'acceptEdits' ? ['Edit automatically'] : []), 'Plan', 'Auto', 'Bypass permissions', ...(last === 'dontAsk' ? ["Don't ask"] : [])],
   )
   for (const d of await rows.locator('.opt-desc').allTextContents()) expect(d).toMatch(/^(Claude|Codex) .{10,}/)
   const on = (await page.locator('.mode-menu [role=option][aria-selected=true] .opt-label').textContent())!
@@ -1527,6 +1526,15 @@ test('a working group of tool calls shows its steps, then closes', async ({ page
   await expect(run).toHaveAttribute('aria-expanded', 'true')
   const body = t.locator('.tool-run-body').last()
   await expect(body.locator('.run-earlier')).toHaveText('+2 earlier')
+  // In the steps' size, its words in line with their names.
+  const [earlier, name] = await body.evaluate((b) =>
+    [b.querySelector('.run-earlier')!, b.querySelector('.tool-line .tool-verb')!].map((e) => {
+      const r = document.createRange()
+      r.selectNodeContents(e)
+      return { size: getComputedStyle(e).fontSize, left: Math.round(r.getBoundingClientRect().left) }
+    }),
+  )
+  expect(earlier).toEqual(name)
   await expect(body.locator('.tool-line')).toHaveCount(5)
   await expect(body.locator('.tool-line').last()).toContainText('madetest step 6')
   // Text after it: closed.

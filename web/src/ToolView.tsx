@@ -23,9 +23,9 @@ const ToolBody = lazy(() => import('./ToolBody'))
 export const ProjectRoot = createContext('')
 
 export const Chevron = () => <Icon name="chevron-right" sm className="chev" />
-// A call's status, the marks the project rows and tabs use: the spinner
-// while it runs, a green dot once it passed, a red dot if it failed.
-const RunMark = () => <span className="dot run" />
+// A call's status, the marks the project rows and tabs use: a grey dot
+// while it runs, green once it passed, red if it failed.
+const RunMark = () => <span className="dot quiet" />
 const DoneMark = () => <span className="dot done" />
 const FailMark = () => <span className="dot failed" />
 export const Cross = () => <Icon name="x" sm className="mark-x" />

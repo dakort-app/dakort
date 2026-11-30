@@ -23,15 +23,17 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/h
 // shows the mode that will actually apply: what the session last ran with
 // (its transcript says, whoever sent it), else the app's saved choice, else
 // Auto. "Don't ask" (refuses what the rules do
-// not allow; for scripts) is listed only when a session is already in it.
+// not allow; for scripts) is listed only when a session is already in it,
+// and so is "Edit automatically": beside Auto its name confused people,
+// and Auto covers it.
 const modes: [string, string, string][] = [
   ['manual', 'Manual', 'Claude asks for approval before each edit'],
-  ['acceptEdits', 'Edit automatically', 'Claude edits files without asking'],
   ['plan', 'Plan', 'Claude explores the code and presents a plan before editing'],
   ['auto', 'Auto', 'Claude approves safe actions and pauses for risky ones'],
   ['bypassPermissions', 'Bypass permissions', 'Claude runs everything without asking'],
 ]
 const dontAsk: [string, string, string] = ['dontAsk', "Don't ask", 'Claude refuses anything your permission rules do not allow']
+const acceptEdits: [string, string, string] = ['acceptEdits', 'Edit automatically', 'Claude edits files without asking']
 // The same names stand for Codex's approval policy and sandbox pairs
 // (the server maps them); edits inside the workspace never ask, so "Edit
 // automatically" has no separate meaning there.
@@ -119,7 +121,9 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
   const who = codex ? 'Codex' : 'Claude'
   const modeList = codex ? codexModes : modes
   const modeDontAsk = codex ? codexDontAsk : dontAsk
-  const allModes = [...modeList, modeDontAsk]
+  const allModes = codex ? [...modeList, modeDontAsk] : [modes[0], acceptEdits, ...modes.slice(1), modeDontAsk]
+  // The menu: the usual modes, and a hidden one only for the session in it.
+  const menuModes = (m: string) => allModes.filter((x) => modeList.includes(x) || x[0] === m)
   const missing = cfg.clis?.find((c) => c.name === provider && !c.found)
   const [error, setError] = useState('')
   // A send that did not go: why, in words (the message is back in the box).
@@ -660,7 +664,7 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
           >
             {(close) => (
               <div role="listbox" aria-label="Permission mode">
-                {(shownMode === 'dontAsk' ? allModes : modeList).map(([v, l, d]) => (
+                {menuModes(shownMode).map(([v, l, d]) => (
                   <MenuOption
                     key={v}
                     on={v === shownMode}

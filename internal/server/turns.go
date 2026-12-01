@@ -116,7 +116,8 @@ type sessionSettings struct {
 type turn struct {
 	session  string
 	promptID string
-	idle     bool // an idle compaction, not a turn someone sent
+	prompt   string // its text, to tell its echo from a queued notice's
+	idle     bool   // an idle compaction, not a turn someone sent
 	proc     process
 	open     bool         // a turn is announced and its done not yet published
 	unechoed bool         // a prompt was sent and the CLI has not echoed it yet
@@ -243,10 +244,11 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 
 	st := r.settings(session, req)
 	if reuse {
-		r.sendHeld(t, st, req)
+		r.sendHeld(t, st, req, cwd)
 		return reply, nil
 	}
 	var proc process
+	ran := st.model // the --model passed, for the log
 	if provider == "codex" {
 		co := codex.Options{Bin: codexBin, Cwd: cwd, Model: st.model, Effort: st.effort, PermissionMode: st.permissionMode}
 		if resume {
@@ -274,7 +276,10 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 		}
 		if req.modelOnce != "" {
 			opts.Model = req.modelOnce
+		} else {
+			opts.Model = turnModel(st.model, resume, cwd)
 		}
+		ran = opts.Model
 		if resume {
 			opts.Resume = session
 		} else {
@@ -296,7 +301,7 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 	r.mu.Unlock()
 	// One line per turn with what it runs as, so "it asked me even in
 	// Bypass" can be answered from the log (2026-11-10: it could not be).
-	log.Printf("session %s: turn, %s %s mode=%s", session, provider, st.model, st.permissionMode)
+	log.Printf("session %s: turn, %s %s mode=%s", session, provider, ran, st.permissionMode)
 	r.hub.publish(Ev{Type: "turn", Session: session, PromptID: req.PromptID, State: "starting", Idle: req.idle})
 	go r.run(t, proc, agent.Message{Text: req.Text, Images: req.Images})
 	return reply, nil
@@ -349,7 +354,7 @@ func (r *runner) reserve(session string, req sendRequest) (_ *turn, _ sendReply,
 		}
 		if t.held && !t.open {
 			t.held, t.open, t.unechoed = false, true, echoed(req)
-			t.promptID, t.idle = req.PromptID, req.idle
+			t.promptID, t.prompt, t.idle = req.PromptID, req.Text, req.idle
 			r.takeSlot(t)
 			reply := sendReply{Session: session, PromptID: req.PromptID}
 			r.prompts[req.PromptID] = promptRecord{reply: reply, at: time.Now()}
@@ -378,7 +383,7 @@ func (r *runner) reserve(session string, req sendRequest) (_ *turn, _ sendReply,
 	if session == "" {
 		session = newUUID()
 	}
-	t := &turn{session: session, promptID: req.PromptID, idle: req.idle, open: true, unechoed: echoed(req), slot: true, exited: make(chan struct{}), perms: map[string]bool{}}
+	t := &turn{session: session, promptID: req.PromptID, prompt: req.Text, idle: req.idle, open: true, unechoed: echoed(req), slot: true, exited: make(chan struct{}), perms: map[string]bool{}}
 	r.turns[session] = t
 	reply := sendReply{Session: session, PromptID: req.PromptID}
 	r.prompts[req.PromptID] = promptRecord{reply: reply, at: time.Now()}
@@ -388,7 +393,7 @@ func (r *runner) reserve(session string, req sendRequest) (_ *turn, _ sendReply,
 // sendHeld hands a prompt to a held process. The model and permission mode
 // are switched first if the send changed them; effort, Ultracode and Chrome are
 // flags only, so they apply from the next fresh process.
-func (r *runner) sendHeld(t *turn, st sessionSettings, req sendRequest) {
+func (r *runner) sendHeld(t *turn, st sessionSettings, req sendRequest, cwd string) {
 	r.mu.Lock()
 	proc, was := t.proc, t.st
 	t.st.model, t.st.permissionMode = st.model, st.permissionMode
@@ -402,8 +407,10 @@ func (r *runner) sendHeld(t *turn, st sessionSettings, req sendRequest) {
 		return v
 	}
 	if sw, ok := proc.(liveSwitcher); ok {
-		if st.model != was.model {
-			if err := sw.SetModel(ctx, orDefault(st.model)); err != nil {
+		// Default is looked up again each time (a settings change while the
+		// process is held counts); a switch to the same model costs nothing.
+		if st.model != was.model || st.model == "" {
+			if err := sw.SetModel(ctx, turnModel(st.model, true, cwd)); err != nil {
 				log.Printf("session %s: switching the held process's model: %v", t.session, err)
 			}
 		}
@@ -434,6 +441,14 @@ func (r *runner) release(t *turn, forget bool) {
 	r.dropSlot(t)
 	r.mu.Unlock()
 	close(t.exited)
+}
+
+// isEcho says a replayed user row is the prompt's echo: its text holds the
+// prompt's, or either is empty (Codex's echo carries no text; a prompt of
+// images only has none).
+func isEcho(echo, prompt string) bool {
+	echo, prompt = strings.TrimSpace(echo), strings.TrimSpace(prompt)
+	return echo == "" || prompt == "" || strings.Contains(echo, prompt)
 }
 
 // echoed says the CLI will echo the prompt back (a replay row). Slash
@@ -718,9 +733,15 @@ func (r *runner) run(t *turn, proc process, msg agent.Message) {
 			}
 			e := Ev{Type: "appended", Session: s, Kind: string(ev.Kind), UUID: ev.UUID}
 			if ev.Replay {
-				e.PromptID = t.promptID
+				// The first echo with the prompt's words is the prompt's:
+				// the page waits for that row. One that reached the CLI mid
+				// turn has no user row, only a queued_command attachment the
+				// transcript reader shows under the echo's uuid.
 				r.mu.Lock()
-				t.unechoed = false
+				if t.unechoed && isEcho(ev.Text, t.prompt) {
+					e.PromptID = t.promptID
+					t.unechoed = false
+				}
 				r.mu.Unlock()
 			}
 			r.hub.publish(e)

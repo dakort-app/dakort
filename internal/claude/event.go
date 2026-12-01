@@ -157,6 +157,9 @@ func parseEvent(raw []byte) []agent.Event {
 		ev.ToolCalls = toolCalls(l.Message)
 	case "user":
 		ev.Kind, ev.Replay = agent.KindUser, l.IsReplay
+		if l.IsReplay {
+			ev.Text = userText(l.Message)
+		}
 	case "result":
 		ev.Kind = agent.KindResult
 		r := &agent.Result{
@@ -189,6 +192,34 @@ func parseEvent(raw []byte) []agent.Event {
 		ev.Result = r
 	}
 	return []agent.Event{ev}
+}
+
+// userText is a user message's text: its content as a string, or its text
+// blocks joined. The echo of a sent prompt is told by it from a queued
+// notice the CLI echoes too.
+func userText(msg json.RawMessage) string {
+	var m struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(msg, &m) != nil || len(m.Content) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(m.Content, &s) == nil {
+		return s
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	json.Unmarshal(m.Content, &blocks)
+	var parts []string
+	for _, b := range blocks {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // toolCalls reads an assistant message's Agent and Bash calls, whose

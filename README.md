@@ -188,15 +188,17 @@ Tailscale account can see the computer at all.
 1. Install Tailscale on the computer and on the phone, from
    tailscale.com/download or the app store, and sign both in with the
    same account (a Google account, say).
-2. In Dakort on the computer, tap the devices icon, the small QR code
-   beside the moon. The first time it asks you to choose a password.
-   Then it shows the computer's address and a QR code.
-3. Scan the code with the phone, or type the address on the other
-   computer, and log in with the password, once per device.
+2. In Dakort on the computer, open **Other devices** in the settings (the
+   gear). It shows a QR code.
+3. Scan it with the phone's camera. Dakort opens on the phone, logged in,
+   with no password to choose or type. A code works once, for ten
+   minutes, and the panel makes a new one when you need it.
 
-The icon is always there, for the address again or a new password. If
-Tailscale is off or missing, the panel says so. Without it, Dakort is on
-the computer only, and picks Tailscale up when it is installed later.
+For a device without a camera, the panel also shows the computer's
+address: open it there and log in with a password, set in the same
+panel. If Tailscale is off or missing, the panel says so. Without it,
+Dakort is on the computer only, and picks Tailscale up when it is
+installed later.
 
 **On the home screen.** Once the phone is logged in, add the page to the
 home screen (Share, then Add to Home Screen on an iPhone; the browser
@@ -295,8 +297,9 @@ Codex's app-server, and streams the result.
 
 It listens on this computer and your Tailscale addresses only; other
 addresses are refused unless you ask. On the computer the page logs in by
-a token kept in a file only you can read; other devices log in with the
-password you choose in the devices panel. The only outward request is to
+a token kept in a file only you can read; another device logs in by
+scanning a one-time QR code from Other devices, or with a password you
+choose there. The only outward request is to
 GitHub's releases every six hours, for updates.
 
 ## Questions
@@ -338,17 +341,18 @@ Dakort runs in. Claude Code says such tokens are for running the model
 only, so things tied to your account (connectors, for one) may be
 missing in those sessions.
 
-### The page on the computer asks me to log in. Why?
+### The page asks me to log in. Why?
 
-The browser lost its cookie (a cleared history, a new browser). If you
-have chosen a password, log in with it. If not, run `dakort setup`
-again; it opens the page logged in.
+The browser lost its cookie (a cleared history, a new browser). On the
+computer, run `dakort setup` again; it opens the page logged in. On
+another device, scan a fresh code from Other devices on the computer, or
+log in with the password if you set one.
 
 ### I forgot the password.
 
-Tap the devices icon on any device that is logged in, then Change
+Open Other devices on any device that is logged in, then Change
 password. The old one is not asked for. Devices already logged in stay
-logged in.
+logged in, and you can always log a device in with the QR code instead.
 
 ### How do I uninstall it?
 

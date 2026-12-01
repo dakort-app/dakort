@@ -934,6 +934,30 @@ test('a lapsed login offers the sign-in, once, after a reload', async ({ page })
   await page.unroute(tail)
 })
 
+// Never signed in (a new install): the CLI's bare "Not logged in"
+// gives way to the sign-in card, one box, not a red failure above it.
+test('a first prompt before any sign-in shows the sign-in card alone', async ({ page }) => {
+  const s = await openSession(page, quiet)
+  const tail = new RegExp(`/api/sessions/${s.id}/rows(\\?(?!.*after=).*)?$`)
+  await page.route(tail, async (route) => {
+    const res = await route.fetch()
+    const page_ = await res.json()
+    const end = page_.rows.at(-1)?.end ?? 0
+    const base = { offset: end, end, time: new Date().toISOString() }
+    page_.rows.push(
+      { ...base, uuid: 'madetest-p', role: 'user', blocks: [{ type: 'text', text: 'madetest say hello' }] },
+      { ...base, uuid: 'madetest-e', role: 'assistant', model: '<synthetic>', apiError: true, error: 'authentication_failed', blocks: [{ type: 'text', text: 'Not logged in · Please run /login' }] },
+    )
+    return route.fulfill({ json: page_ })
+  })
+  await page.reload()
+  const t = page.locator('.transcript')
+  await expect(t.locator('.signin')).toHaveCount(1)
+  await expect(t.locator('.notice.error:not(.signin)')).toHaveCount(0)
+  await expect(t).not.toContainText('Please run /login')
+  await page.unroute(tail)
+})
+
 // A catch-up that fails (a proxy's 502, empty body) shows a red box, which
 // goes once a later catch-up works; the transcript retries by itself.
 test('a failed catch-up shows an error that clears itself', async ({ page }) => {
@@ -1151,9 +1175,18 @@ test('background tasks after a turn still show as work', async ({ page }, info) 
   await expect(card).toBeVisible()
   await expect(card).toContainText('Background agent')
   await expect(card).toContainText('Sonnet')
-  await expect(card).toContainText(/running 2m \d+s/)
+  await expect(card.locator('.task-card-time')).toHaveText(/^2m \d+s$/)
   await expect(card).toContainText('3 steps')
   await expect(card).toContainText('Reading the docs')
+  await page.keyboard.press('Escape')
+  // A command's card: its name and time, not its long shell line.
+  await play({ type: 'tasks', session: s.id, tasks: [{ id: 'k2', type: 'local_bash', description: 'Wait for the build', started, command: 'cd ~/x && until ! ls madetest-lock; do sleep 10; done' }] })
+  const cmd = page.locator('.composer .task-label', { hasText: 'Wait for the build' })
+  if (info.project.name === 'desktop') await cmd.hover()
+  else await cmd.click()
+  await expect(card).toContainText('Background command')
+  await expect(card).toContainText('Wait for the build')
+  await expect(card).not.toContainText('madetest-lock')
   await page.keyboard.press('Escape')
   await play({ type: 'tasks', session: s.id, tasks: [] })
   await expect(tab).not.toHaveAttribute('data-state', 'tasks')
@@ -1509,7 +1542,7 @@ test('a working group of tool calls shows its steps, then closes', async ({ page
   const ids = Array.from({ length: 7 }, (_, i) => `madetest-u${i}`)
   const rows = [
     { offset: 0, end: 100, time, uuid: 'madetest-wp', role: 'user', blocks: [{ type: 'text', text: 'madetest do the work' }] },
-    { offset: 100, end: 200, time, uuid: 'madetest-wa', role: 'assistant', blocks: ids.map((id, i) => ({ type: 'tool_use', id, name: 'Bash', input: { command: `echo ${i}`, description: `madetest step ${i}` } })) },
+    { offset: 100, end: 200, time, uuid: 'madetest-wa', role: 'assistant', blocks: ids.flatMap((id, i) => [...(i === 3 ? [{ type: 'thinking', text: '' }] : []), { type: 'tool_use', id, name: 'Bash', input: { command: `echo ${i}`, description: `madetest step ${i}` } }]) },
     { offset: 200, end: 300, time, uuid: 'madetest-wr', role: 'user', blocks: ids.map((id) => ({ type: 'tool_result', id, text: 'ok', isError: false })) },
   ]
   await page.route(new RegExp(`/api/sessions/${s.id}/rows`), (route) => {
@@ -1525,17 +1558,17 @@ test('a working group of tool calls shows its steps, then closes', async ({ page
   await play({ type: 'turn', session: s.id, state: 'running' })
   await expect(run).toHaveAttribute('aria-expanded', 'true')
   const body = t.locator('.tool-run-body').last()
-  await expect(body.locator('.run-earlier')).toHaveText('+2 earlier')
+  await expect(body.locator('.run-earlier')).toHaveText('2 earlier steps')
   // In the steps' size, its words in line with their names.
   const [earlier, name] = await body.evaluate((b) =>
-    [b.querySelector('.run-earlier')!, b.querySelector('.tool-line .tool-verb')!].map((e) => {
+    [b.querySelector('.run-earlier .tool-verb')!, b.querySelector('.tool .tool-line .tool-verb')!].map((e) => {
       const r = document.createRange()
       r.selectNodeContents(e)
       return { size: getComputedStyle(e).fontSize, left: Math.round(r.getBoundingClientRect().left) }
     }),
   )
   expect(earlier).toEqual(name)
-  await expect(body.locator('.tool-line')).toHaveCount(5)
+  await expect(body.locator('.tool .tool-line')).toHaveCount(5)
   await expect(body.locator('.tool-line').last()).toContainText('madetest step 6')
   // Text after it: closed.
   await play({ type: 'delta', session: s.id, index: 0, kind: 'text', text: 'madetest all done' })

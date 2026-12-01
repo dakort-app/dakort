@@ -8,7 +8,8 @@
 // name, so a row never carries base64.
 //
 // Rows are the lines of type user, assistant or system that carry a uuid,
-// in file order. Nothing else in the file is a row: the CLI also writes
+// in file order, and the prompts queued mid-turn (an attachment line). Nothing
+// else in the file is a row: the CLI also writes
 // request caches (api-request-blob, with a message but no uuid), queue
 // operations, titles, file snapshots and more, and the list grows with
 // versions. A survey of every transcript on this laptop (2026-10-21) found
@@ -316,7 +317,7 @@ type rawRow struct {
 	IsSidechain       bool            `json:"isSidechain"`
 	IsAPIErrorMessage bool            `json:"isApiErrorMessage"`
 	Error             json.RawMessage `json:"error"` // a string on assistant rows, an object on system api_error rows
-	PermissionMode   string          `json:"permissionMode"`
+	PermissionMode    string          `json:"permissionMode"`
 	Subtype           string          `json:"subtype"`
 	Level             string          `json:"level"`
 	Content           json.RawMessage `json:"content"` // system rows: a string
@@ -324,6 +325,18 @@ type rawRow struct {
 		PreTokens  int `json:"preTokens"`
 		PostTokens int `json:"postTokens"`
 	} `json:"compactMetadata"`
+	// attachment: a prompt sent while a turn ran is written only as
+	// {"type":"queued_command","prompt":…,"source_uuid":<its echo's
+	// uuid>,"commandMode":"prompt"}, with no user row of its own (measured
+	// 2026-11-30, claude 2.1.333). Task news queued the same way has
+	// commandMode "task-notification".
+	Attachment *struct {
+		Type        string          `json:"type"`
+		Prompt      json.RawMessage `json:"prompt"` // a string or blocks
+		SourceUUID  string          `json:"source_uuid"`
+		CommandMode string          `json:"commandMode"`
+		IsMeta      bool            `json:"isMeta"`
+	} `json:"attachment"`
 	Message *struct {
 		ID         string          `json:"id"`
 		Model      string          `json:"model"`
@@ -435,6 +448,24 @@ func (p parser) row(line []byte, start, end int64) (Row, bool) {
 		if m := rr.CompactMetadata; m != nil {
 			row.PreTokens, row.PostTokens = m.PreTokens, m.PostTokens
 		}
+		return row, true
+	case "attachment":
+		// A prompt queued mid-turn stands as the person's prompt, under its
+		// echo's uuid so the page's sent prompt finds it. A coordinator's
+		// message to a subagent is meta, as other context is.
+		a := rr.Attachment
+		if a == nil || a.Type != "queued_command" || a.IsMeta || rr.IsSidechain {
+			return Row{}, false
+		}
+		// A version without commandMode: what is not task news is a prompt.
+		if a.CommandMode != "prompt" && (a.CommandMode != "" || bytes.Contains(a.Prompt, []byte("<task-notification>"))) {
+			return Row{}, false
+		}
+		if a.SourceUUID != "" {
+			row.UUID = a.SourceUUID
+		}
+		row.Role = User
+		row.Blocks = p.blocks(a.Prompt)
 		return row, true
 	default:
 		return Row{}, false

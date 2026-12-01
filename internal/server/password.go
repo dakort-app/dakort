@@ -203,7 +203,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		if direct(r) {
 			mode = "setup"
 		} else {
-			mode, note = "none", "No password yet. On the computer, tap the devices icon in Dakort (beside the moon) and choose one."
+			mode, note = "none", "On the computer, open Other devices in Dakort's settings and scan its code with this device."
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -277,7 +277,7 @@ const loginHTML = `<!doctype html>
   <p class="faint" id="note">{{note}}</p>
   <label id="w1">Password<input id="p1" type="password" autocomplete="current-password" autofocus></label>
   <label id="w2" hidden>The same again<input id="p2" type="password" autocomplete="new-password"></label>
-  <p class="hint" id="hint" hidden>Set on your computer, in Other devices.</p>
+  <p class="hint" id="hint" hidden>Or skip the password: on the computer, open Other devices and scan its code.</p>
   <label class="show" id="w3"><input id="show" type="checkbox"> Show the password</label>
   <p class="err" id="err" role="alert"></p>
   <button id="go">Log in</button>

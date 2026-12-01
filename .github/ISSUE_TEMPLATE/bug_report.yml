@@ -1,0 +1,30 @@
+name: Bug report
+description: Something in Dakort doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. A screenshot helps.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Dakort version
+      placeholder: "dakort -version"
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Operating system
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Where you saw it
+      options: [Desktop browser, Phone, Both]
+  - type: input
+    attributes:
+      label: Claude Code / Codex version
+      placeholder: "claude --version, codex --version"

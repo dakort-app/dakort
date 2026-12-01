@@ -1,4 +1,5 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { getJSON } from './api'
 import { loadConfig, onConfig, refreshConfig, useConfig, type ClaudeModel, type Config } from './config'
 import { AgentIcon, ChevronDownIcon, GlobeIcon } from './icons'
 import { MenuOption, MenuSwitch, PopMenu, RowText } from './PopMenu'
@@ -57,7 +58,13 @@ export function rowOf(label: string, desc: string) {
   return { name, caption: bits.join(' · ') }
 }
 
-export const modelLabel = (id: string) => models.find((m) => m.id === id)?.label ?? id
+// A model the CLI no longer lists (a session's claude-fable-5-1 once fable
+// meant 5.2) reads by its name, Fable 5.1, never its raw id.
+const nameOf = (id: string) => {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[.*\])?$/.exec(id)
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? '.' + m[3] : ''}` : id
+}
+export const modelLabel = (id: string) => models.find((m) => m.id === id || m.full === id)?.label ?? nameOf(id)
 
 // aliasOf turns a full model id from a transcript (claude-opus-5-5) into
 // the picker's alias, only when the alias names that very model; an older
@@ -77,10 +84,22 @@ type Props = {
   onSwitch?: (provider: string, c: Choice) => void
   // The session's compaction when idle (Claude, an existing session only).
   idleCompact?: { on: boolean; toggle: () => void }
+  // The session's folder: its own settings can name Claude's default.
+  folder?: string
 }
 
-export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact }: Props) {
+// What Claude's Default is in a folder, as the CLI decides it (the server
+// reads the same files and variable, claudedefault.go). Empty model: the
+// CLI's own default.
+type FolderDefault = { model: string; from: '' | 'project' | 'env' | 'settings' }
+
+export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact, folder }: Props) {
   const cfg = useConfig()
+  const [folderDefault, setFolderDefault] = useState<FolderDefault | null>(null)
+  const askDefault = useCallback(() => {
+    getJSON<FolderDefault>('/api/claude/default?cwd=' + encodeURIComponent(folder ?? '')).then(setFolderDefault, () => {})
+  }, [folder])
+  useEffect(askDefault, [askDefault])
   const current: Agent = provider === 'codex' ? 'codex' : 'claude'
   // The page on show: the session's agent's as the panel opens.
   const [page, setPage] = useState<Agent>(current)
@@ -91,16 +110,27 @@ export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact }
     codex: (cfg.codex?.models ?? []).map((m) => ({ id: m.id, label: m.label, desc: m.description ?? '' })),
   }
   const labelOf = (p: Agent, id: string) => (p === 'codex' ? lists.codex.find((m) => m.id === id)?.label ?? id : modelLabel(id))
-  // Claude's default: the settings' pick, else what the CLI says "default"
-  // means. (The settings may name a full id, claude-opus-5-5: shown by its name.)
-  const defaultOf = (p: Agent) => (p === 'codex' ? cfg.codex?.defaultModel : aliasOf(cfg.defaultModel || cfg.claude?.defaultModel || '')) ?? ''
-  // What Default is, and where that comes from: the user's settings, else
-  // the CLI's own pick (Claude's; Codex's comes from its config).
+  // Claude's default: the folder's settings, ANTHROPIC_MODEL or the user's
+  // settings, as the server found them for this folder (until it answers,
+  // the user's settings), else what the CLI says "default" means. The
+  // turns run the same (turnModel in claudedefault.go). (A setting may name
+  // a full id, claude-opus-5-5: shown by its name.)
+  const claudeSet = folderDefault ? folderDefault.model : cfg.defaultModel || ''
+  const claudeFrom = folderDefault ? folderDefault.from : cfg.defaultModel ? 'settings' : ''
+  const defaultOf = (p: Agent) => (p === 'codex' ? cfg.codex?.defaultModel : aliasOf(claudeSet || cfg.claude?.defaultModel || '')) ?? ''
+  // What Default is, and where that comes from (Codex's comes from its config).
   const defaultCaption = (p: Agent) => {
     const def = defaultOf(p)
     if (!def) return `From your ${agentName(p)} settings`
-    const fromSettings = p === 'codex' || !!cfg.defaultModel
-    return `${labelOf(p, def)} (${fromSettings ? 'from your settings' : `${agentName(p)}'s default`})`
+    const from =
+      p === 'codex' || claudeFrom === 'settings'
+        ? 'from your settings'
+        : claudeFrom === 'project'
+          ? "from this folder's settings"
+          : claudeFrom === 'env'
+            ? 'from ANTHROPIC_MODEL'
+            : `${agentName(p)}'s default`
+    return `${labelOf(p, def)} (${from})`
   }
   const codex = current === 'codex'
   const who = agentName(current)
@@ -206,7 +236,8 @@ export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact }
     }
     const v: Choice = mine ? value : { model: '', effort: '', ultracode: false, chrome: false }
     const set = (c: Choice) => (mine ? onChange(c) : onSwitch?.(p, c))
-    const all = lists[p]
+    // The session's own model is always a row, listed by the CLI or not.
+    const all = mine && value.model && !lists[p].some((m) => m.id === value.model) ? [...lists[p], { id: value.model, label: labelOf(p, value.model), desc: '' }] : lists[p]
     const first = firstOf(all, mine ? value.model : '')
     const rows = more[p] ? all : first
     // Both pages lie in one cell of a grid, the one not on show hidden and
@@ -274,6 +305,7 @@ export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact }
       onOpen={() => {
         setPage(current)
         refreshConfig() // in the background; the panel shows what it has
+        askDefault() // a settings file may have changed since
       }}
       chip={
         <>

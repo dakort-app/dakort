@@ -32,6 +32,7 @@
 //	POST /api/restart                          restart for a new build once no turn runs (restart.go)
 //	POST /api/cli/{name}/update                runs `claude update` or `codex update` now; answers what came of it (cliupdate.go)
 //	GET  /api/commands?folder=F                the slash commands the composer offers (commands.go)
+//	GET  /api/claude/default?cwd=D             what Claude's Default model is in folder D (claudedefault.go)
 //	GET  /                                     the UI
 //
 // Every action is a POST whose response is its acknowledgement; the stream
@@ -126,6 +127,7 @@ type Server struct {
 	seen   *seenStore
 	tabs   *tabStore
 	pw     *passwords
+	pairs  pairCodes // one-time QR logins (pair.go)
 	trash  string
 	ping   time.Duration
 
@@ -224,6 +226,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/setup", s.passwordSetup)
 	mux.HandleFunc("GET /api/devices", s.devicesState)
 	mux.HandleFunc("GET /api/devices/qr", s.devicesQR)
+	mux.HandleFunc("POST /api/devices/pair", s.pairStart)
+	mux.HandleFunc("GET /pair", s.pair)
 	mux.HandleFunc("POST /api/password", s.passwordChange)
 	mux.HandleFunc("GET /api/sessions", s.sessions)
 	mux.HandleFunc("GET /api/folders", s.folders)
@@ -261,6 +265,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sessions/{id}/rename", s.rename)
 	mux.HandleFunc("POST /api/trash/{name}/restore", s.restoreSession)
 	mux.HandleFunc("GET /api/config", s.config)
+	mux.HandleFunc("GET /api/claude/default", s.handleClaudeDefault)
 	mux.HandleFunc("POST /api/signin", s.signInStart)
 	mux.HandleFunc("GET /api/signin", s.signInStatus)
 	mux.HandleFunc("POST /api/signin/code", s.signInCode)

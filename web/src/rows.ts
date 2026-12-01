@@ -47,13 +47,21 @@ export function promptText(r: Row): string {
 // rows from after the send count: the same "next" sent a minute earlier
 // once passed for the new one, and the prompt left the page until its row
 // came (it went by a 2-minute window of timestamps then).
-export function landed(p: { row?: string; text: string }, rows: Row[], since: string): boolean {
-  if (p.row) return rows.findLastIndex((r) => r.uuid === p.row) >= 0
+// settled says no turn runs in the session any more: a named row that never
+// came (the CLI's echo of a message given to a held process can name a row
+// the transcript does not show) then gives way to the text, or the prompt
+// sat on "Sending…" for good, its answer already below it.
+export function landed(p: { row?: string; text: string }, rows: Row[], since: string, settled = false): boolean {
+  if (p.row && rows.findLastIndex((r) => r.uuid === p.row) >= 0) return true
+  if (p.row && !settled) return false
   // since not among the rows (it always is; prepending keeps it): no
   // guessing by text.
   const from = since ? rows.findLastIndex((r) => r.uuid === since) + 1 : 0
   if (since && !from) return false
-  return rows.slice(from).some((r) => promptText(r) === p.text)
+  // A prompt of images only has no words: a row of none matched every reply
+  // and tool result, so it must carry an image or a document.
+  const mine = (r: Row) => promptText(r) === p.text && (p.text !== '' || (r.role === 'user' && (r.blocks ?? []).some(isMedia)))
+  return rows.slice(from).some(mine)
 }
 
 const rowText = (r: Row) => (r.blocks ?? []).map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('')

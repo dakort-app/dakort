@@ -306,7 +306,7 @@ func listenTailnet(srv *http.Server, port string, taken []string) {
 		if name != "" {
 			shown = append([]string{"http://" + net.JoinHostPort(name, port)}, shown...)
 		}
-		log.Printf("on the tailnet (log in with the password): %s", strings.Join(shown, " or "))
+		log.Printf("on the tailnet (scan the code in Other devices, or log in with a password): %s", strings.Join(shown, " or "))
 		done := make(chan struct{}, len(lns))
 		for _, ln := range lns {
 			go func() {

@@ -92,7 +92,12 @@ const runShows = 5
 export function ToolRun({ parts, render, working }: { parts: Part[]; render: (p: Part, i: number) => ReactNode; working?: boolean }) {
   const [mine, setMine] = useState<boolean | null>(null)
   const open = mine ?? !!working
-  const cut = mine === null && working && parts.length > runShows ? parts.length - runShows : 0
+  // Steps are the tool calls: the thinking between them takes no row, so
+  // it neither counts as an earlier step nor fills one of the last few.
+  // One hidden step would take the row its count takes: show it instead.
+  const steps = parts.flatMap((p, i) => (p.kind === 'tool' ? [i] : []))
+  const hidden = mine === null && working && steps.length > runShows + 1 ? steps.length - runShows : 0
+  const cut = hidden ? steps[hidden] : 0
   const s = summary(parts)
   return (
     <Collapsible open={open} onOpenChange={setMine} className={'tool-run' + (open ? ' open' : '')}>
@@ -121,7 +126,15 @@ export function ToolRun({ parts, render, working }: { parts: Part[]; render: (p:
       </button>
       </CollapsibleTrigger>
       <CollapsibleContent className="tool-run-body">
-        {cut > 0 && <div className="run-earlier">+{cut} earlier</div>}
+        {hidden > 0 && (
+          // A row like the steps: dots down the mark column, this one an
+          // ellipsis. Tapped, the group shows every step.
+          <button type="button" className="tool-line run-earlier" onClick={() => setMine(true)}>
+            <span className="chev-space" />
+            <span className="tool-mark"><Icon name="ellipsis" sm /></span>
+            <span className="tool-verb">{hidden} earlier steps</span>
+          </button>
+        )}
         {parts.slice(cut).map((p, i) => render(p, cut + i))}
       </CollapsibleContent>
     </Collapsible>

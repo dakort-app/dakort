@@ -240,7 +240,7 @@ export function Transcript({ id }: { id: string }) {
   const pending = Object.values(allPending).filter((p) => p.session === id)
   const sent = useRef<Record<string, string>>({})
   if (win) for (const p of pending) sent.current[p.id] ??= win.rows.at(-1)?.uuid ?? ''
-  const done = win ? pending.filter((p) => landed(p, win.rows, sent.current[p.id])) : []
+  const done = win ? pending.filter((p) => landed(p, win.rows, sent.current[p.id], !turn)) : []
   useEffect(() => {
     if (done.length) dropPending(...done.map((p) => p.id))
   }, [done.map((p) => p.id).join()])
@@ -468,7 +468,12 @@ export function Transcript({ id }: { id: string }) {
         ) : (
           <div className="stamp session-start">{startLine(shown[0])}</div>
         )}
-        {shown.map((it, i) => (
+        {shown.map((it, i) =>
+          // Never signed in: the CLI's bare "Not logged in · Please run
+          // /login" says what the sign-in card under it says better, and
+          // read to a new user as a second failure. A login that lapsed
+          // keeps its own words (they say why).
+          it === lastError && it.signIn && !turn && /^not logged in\b/i.test(it.text) ? null : (
           <ItemView
             key={it.key}
             item={it}
@@ -480,7 +485,8 @@ export function Transcript({ id }: { id: string }) {
             working={liveLast && i === shown.length - 1 && !liveText}
             retry={it === lastError ? tryAgain : undefined}
           />
-        ))}
+          ),
+        )}
         {/* A prompt on its way looks as its saved row will (the time over it
             by the same rule), and its "Sending…" is the working line's
             first words: the saved prompt taking its place, and the turn

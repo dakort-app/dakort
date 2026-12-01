@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -70,9 +69,9 @@ func parseClaudeModels(raw json.RawMessage) *claudeInfo {
 		switch {
 		case m.Value == "default":
 			info.DefaultModel = m.Resolved
-		case strings.HasPrefix(m.Value, "claude-"):
-			// An older model by full id: the picker keeps to the aliases.
 		default:
+			// Older models come by full id (claude-opus-5): the picker
+			// lists them behind More models, as the CLI's /model does.
 			info.Models = append(info.Models, claudeModel{ID: m.Value, Full: m.Resolved, Label: m.DisplayName, Desc: m.Description, Efforts: m.Efforts})
 		}
 	}

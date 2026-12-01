@@ -146,12 +146,71 @@ func TestDevices(t *testing.T) {
 	}
 	page, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != 401 || !strings.Contains(string(page), "tap the devices icon") {
-		t.Errorf("a device before any password: %d, says %v", resp.StatusCode, strings.Contains(string(page), "devices icon"))
+	if resp.StatusCode != 401 || !strings.Contains(string(page), "scan its code") {
+		t.Errorf("a device before any password: %d, says %v", resp.StatusCode, strings.Contains(string(page), "scan its code"))
 	}
 	// With nothing known about addresses the panel still answers.
 	code, body, _ = getLoggedIn(t, srv2.URL+"/api/devices", false)
 	if code != 200 || !strings.Contains(body, `"tailscale":"none"`) || !strings.Contains(body, `"addrs":[]`) {
 		t.Errorf("panel with nothing known: %d %s", code, body)
+	}
+}
+
+// Pairing by QR code: a logged-in device mints a one-time link at one of
+// the computer's addresses; opened once it logs a browser in, a second
+// time or with a made-up code it does not, and nobody logged out mints.
+func TestPairing(t *testing.T) {
+	root := t.TempDir()
+	devices := server.Devices{Tailscale: "up", Addrs: []server.DeviceAddr{{URL: "http://laptop.example.ts.net:3002/", Kind: "tailnet"}}}
+	s := server.New(server.Config{Token: token, Password: filepath.Join(root, "cfg", "password.json"), Assets: transcript.Dir(filepath.Join(root, "assets")),
+		Index:   &index.Index{Root: filepath.Join(root, "projects"), Registry: filepath.Join(root, "sessions")},
+		Devices: func() server.Devices { return devices }})
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	t.Cleanup(s.Close)
+	u := srv.URL
+
+	if code, _, _ := postAs(t, u+"/api/devices/pair", map[string]string{"url": devices.Addrs[0].URL}, true); code != 401 {
+		t.Errorf("minting a code without being logged in: %d, want 401", code)
+	}
+	if code, _ := postLoggedIn(t, u+"/api/devices/pair", map[string]string{"url": "http://evil.example/"}, false); code != 404 {
+		t.Errorf("a code for a foreign address: %d, want 404", code)
+	}
+	code, body := postLoggedIn(t, u+"/api/devices/pair", map[string]string{"url": devices.Addrs[0].URL}, false)
+	var got struct{ Link, QR, Expires string }
+	if code != 200 || json.Unmarshal([]byte(body), &got) != nil {
+		t.Fatalf("minting a code: %d %s", code, body)
+	}
+	prefix := "http://laptop.example.ts.net:3002/pair?code="
+	if !strings.HasPrefix(got.Link, prefix) || len(got.Link)-len(prefix) != 32 || !strings.HasPrefix(got.QR, "<svg") || got.Expires == "" {
+		t.Fatalf("the link and its code: %+v", got)
+	}
+	open := func(code string) (int, string, *http.Cookie) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", u+"/pair?code="+code, nil)
+		req.Header.Set("X-Forwarded-For", "100.101.102.103") // another device, through the tailnet
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		page, _ := io.ReadAll(resp.Body)
+		for _, c := range resp.Cookies() {
+			if c.Name == "dakort_token" {
+				return resp.StatusCode, string(page), c
+			}
+		}
+		return resp.StatusCode, string(page), nil
+	}
+	if code, _, c := open("0123456789abcdef0123456789abcdef"); code != 401 || c != nil {
+		t.Errorf("a made-up code: %d cookie=%v", code, c)
+	}
+	c0 := got.Link[len(prefix):]
+	code, page, c := open(c0)
+	if code != 200 || c == nil || c.Value != token || !strings.Contains(page, "location.replace") {
+		t.Fatalf("the code, opened once: %d cookie=%v", code, c)
+	}
+	if code, page, c := open(c0); code != 401 || c != nil || !strings.Contains(page, "used already") {
+		t.Errorf("the same code again: %d cookie=%v", code, c)
 	}
 }

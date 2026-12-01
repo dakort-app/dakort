@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { api, HTTPError } from './api'
-import type { DevicesState } from './api'
+import type { DevicesState, Pairing } from './api'
 import { CheckIcon, CloseIcon, CopyIcon } from './icons'
 import { scrolledEdge } from './a11y'
 import { copyText } from './clip'
@@ -8,13 +8,14 @@ import { Button } from '@/components/ui/button'
 import { sheetBack, sheetPanel } from '@/lib/dialog'
 import { Input } from '@/components/ui/input'
 
-// The Other devices panel, behind the icon beside the moon: where a phone
-// or another computer reaches this one, and the password it logs in with.
-// The first opening asks for the password; after that, the address and a
-// QR code, with a link to change the password (from any logged-in
-// device: being in is the proof). Tailscale off or missing is said here,
-// where the person is looking, not in a log. Nobody has to go back to
-// the terminal for any of it.
+// The Other devices panel, in the settings menu: how a phone or another
+// computer gets in. First a QR code that logs the device in when scanned,
+// a one-time link good for 10 minutes, no password (2026-11-30: a
+// password to invent lost new users). Then the plain address, and a
+// password for a device without a camera or a network beyond the tailnet,
+// set or changed from any logged-in device (being in is the proof).
+// Tailscale off or missing is said here, where the person is looking, not
+// in a log. Nobody has to go back to the terminal for any of it.
 export function Devices({ onClose }: { onClose: () => void }) {
   const [st, setSt] = useState<DevicesState | null>(null)
   const [err, setErr] = useState('')
@@ -22,6 +23,9 @@ export function Devices({ onClose }: { onClose: () => void }) {
   const [p1, setP1] = useState('')
   const [p2, setP2] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pair, setPair] = useState<Pairing | null>(null)
+  const [pairErr, setPairErr] = useState('')
+  const [now, setNow] = useState(Date.now())
   const load = () =>
     api
       .devices()
@@ -30,6 +34,26 @@ export function Devices({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     load()
   }, [])
+  // The tailnet address the code points at, then a fresh code for it,
+  // again whenever the last one runs out while the panel is open.
+  const mainUrl = st?.addrs.find((a) => a.kind !== 'exposed')?.url
+  const mint = () => {
+    if (!mainUrl) return
+    setPairErr('')
+    api
+      .pair(mainUrl)
+      .then(setPair)
+      .catch((e) => setPairErr(e instanceof HTTPError ? e.message : String(e)))
+  }
+  useEffect(mint, [mainUrl])
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(t)
+  }, [])
+  const expired = !!pair && Date.parse(pair.expires) <= now
+  useEffect(() => {
+    if (expired) mint()
+  }, [expired])
 
   const differ = 'The two passwords differ.'
   const save = async () => {
@@ -54,7 +78,7 @@ export function Devices({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const choosing = st && (!st.passwordSet || changing)
+  const choosing = st && changing
   let body = <p className="faint">Loading…</p>
   if (!st && err) {
     // In the app's words first, then the server's reason, and a way on.
@@ -155,10 +179,26 @@ export function Devices({ onClose }: { onClose: () => void }) {
         {st.tailscale === 'down' && <p>Tailscale is installed but not running on this computer{st.why ? ` (${st.why})` : ''}. Turn it on, then open this again.</p>}
         {main && (
           <>
-            <p>On your phone or another computer, with Tailscale on and the same account, open</p>
+            <p>Scan this with the other device’s camera. It opens Dakort there, logged in, no password.</p>
+            {pair && !expired ? (
+              <img className="devices-qr" src={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(pair.qr)} alt="QR code that logs a device in" />
+            ) : (
+              <div className="devices-qr devices-qr-wait" aria-hidden />
+            )}
+            {pairErr ? (
+              <p className="form-err" role="alert">
+                Could not make a code. <span className="form-err-why">{pairErr}</span>
+              </p>
+            ) : (
+              <p className="faint small devices-center">
+                Works once, for 10 minutes, on a device with Tailscale on and the same account.{' '}
+                <button type="button" className="link-button" onClick={mint}>
+                  New code
+                </button>
+              </p>
+            )}
+            <p className="devices-or">Or open this address on the other device and log in with a password.</p>
             <Address url={main.url} />
-            <p>or scan this code with the other device’s camera.</p>
-            <img className="devices-qr" src={'/api/devices/qr?url=' + encodeURIComponent(main.url)} alt={'QR code of ' + main.url} />
           </>
         )}
         {exposed.length > 0 && (
@@ -172,7 +212,7 @@ export function Devices({ onClose }: { onClose: () => void }) {
         )}
         <div>
           <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
-            Change password
+            {st.passwordSet ? 'Change password' : 'Set a password'}
           </Button>
         </div>
       </>

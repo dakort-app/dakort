@@ -86,7 +86,12 @@ export const api = {
   // from, and the password those devices use (chosen on the computer only).
   devices: () => getJSON<DevicesState>('/api/devices'),
   setPassword: (password: string) => postJSON('/api/password', { password }),
+  // A one-time link at one of this computer's addresses, with its QR code
+  // (SVG): opened once within 10 minutes it logs that device in.
+  pair: (url: string) => postJSON<Pairing>('/api/devices/pair', { url }),
 }
+
+export type Pairing = { link: string; qr: string; expires: string }
 
 export type DevicesState = {
   tailscale: 'up' | 'down' | 'none'

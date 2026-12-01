@@ -151,7 +151,17 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
   // Another device, or a terminal, may have changed what the session runs.
   // Each part on its own, so an effort saved below does not undo a model
   // picked and not yet sent.
-  useEffect(() => setChoice((c) => ({ ...c, model: fromSession().model })), [used?.model, session?.model])
+  // A reply on another model (another device, a terminal) moves the chip to
+  // it; a new pick saved with a send shows as that pick. Read together, the
+  // last reply's model won over the pick: Default sent after Mythos showed
+  // Mythos until Opus's reply came (2026-12-01).
+  useEffect(() => setChoice((c) => ({ ...c, model: fromSession().model })), [used?.model])
+  const savedModel = useRef(session?.model)
+  useEffect(() => {
+    if (savedModel.current === session?.model) return
+    savedModel.current = session?.model
+    setChoice((c) => ({ ...c, model: session?.model || '' }))
+  }, [session?.model])
   useEffect(() => setChoice((c) => ({ ...c, effort: session?.effort ?? '', ultracode: !!session?.ultracode, chrome: !!session?.chrome })), [session?.effort, session?.ultracode, session?.chrome])
   // An effort, Ultracode or Chrome pick is the session's at once (a model goes with
   // the next send): kept only here, a tab switch or a reload lost it.
@@ -633,6 +643,7 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
             onChange={pickChoice}
             onSwitch={id ? undefined : pickProvider}
             provider={provider}
+            folder={session?.cwd || folder}
             idleCompact={
               id && !codex
                 ? {
@@ -846,9 +857,9 @@ function span(ms: number): string {
 }
 
 // TaskChip is a task's name in the composer, with a hover card (a tap
-// on touch) saying what it is: its kind, what it does, an agent's type
-// and model, a command's line, when it began and how long it has run,
-// and how far it is (its steps and latest step, when the CLI says).
+// on touch) saying what it is: its kind and how long it has run, what it
+// does, an agent's type and model, and how far it is (its steps and
+// latest step, when the CLI says).
 function TaskChip({ task: k, who, model }: { task: Task; who: string; model: string }) {
   const [open, setOpen] = useState(false)
   const kind = taskKind(k)
@@ -879,26 +890,24 @@ function TaskCard({ task: k, kind, who, model }: { task: Task; kind: ReturnType<
   // session's for a general agent (an agent type of its own may set
   // another, which the CLI does not say, so nothing is claimed then).
   const runsOn = kind !== 'agent' ? '' : k.model ? modelLabel(aliasOf(k.model)) : !k.subagent || k.subagent === 'general-purpose' ? `${modelLabel(model || 'default')} (the session’s)` : ''
+  // A command's line stays out: it says little to a reader and crowded
+  // the card. The time it has run sits by the kind, its start in the tip.
   const rows: [string, React.ReactNode][] = []
   if (kind === 'agent' && k.subagent) rows.push(['Type', k.subagent])
   if (runsOn) rows.push(['Model', runsOn])
-  if (started)
-    rows.push([
-      'Started',
-      <>
-        {new Date(started).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-        <span className="task-card-faint"> · running {span(now - started)}</span>
-      </>,
-    ])
   if (k.steps) rows.push(['Progress', `${k.steps} step${k.steps === 1 ? '' : 's'}`])
   if (k.last) rows.push(['Now', <span className="task-card-last">{k.last}</span>])
   return (
     <div className="task-card-body">
-      <div className="task-card-title">
+      <div className="task-card-head">
         <span className="task-card-kind">{title}</span>
+        {started > 0 && (
+          <span className="task-card-time" title={`Started ${new Date(started).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}, ${who} is told when it ends`}>
+            {span(now - started)}
+          </span>
+        )}
       </div>
       <div className="task-card-desc">{k.description || k.type}</div>
-      {k.command && <code className="task-card-cmd">{k.command}</code>}
       {rows.length > 0 && (
         <dl className="task-card-rows">
           {rows.map(([dt, dd]) => (
@@ -909,7 +918,6 @@ function TaskCard({ task: k, kind, who, model }: { task: Task; kind: ReturnType<
           ))}
         </dl>
       )}
-      <div className="task-card-foot">{who} is told when it ends.</div>
     </div>
   )
 }

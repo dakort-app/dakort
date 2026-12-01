@@ -544,7 +544,7 @@ export function Workspace({ folder }: { folder: string }) {
       ? baseName(id.slice(FILE.length))
       : named?.id === id
         ? named.title
-        : byId.get(id)?.title || (byId.has(id) ? 'Untitled session' : loaded && id !== NEW && !live.turns[id] ? id.slice(0, 8) : 'New session')
+        : byId.get(id)?.title || (byId.has(id) ? 'Untitled session' : loaded && id !== NEW && !live.turns[id] && !live.ended[id] ? id.slice(0, 8) : 'New session')
   // A tab's state by its shape (no room for words in the strip): a
   // triangle waits for you, a turning arc works, a still ring has tasks in
   // the background, a solid dot finished unseen.

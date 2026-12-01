@@ -27,6 +27,15 @@ describe('a sent prompt landing', () => {
     expect(landed({ text: 'next', row: after[2].uuid }, after, last)).toBe(true)
     expect(landed({ text: 'next', row: 'elsewhere' }, after, last)).toBe(false)
   })
+  it('goes by its words once the turn is over, when the named row never came', () => {
+    const after = [...before, row('user', [text('next')])]
+    expect(landed({ text: 'next', row: 'elsewhere' }, after, last, true)).toBe(true)
+    expect(landed({ text: 'other', row: 'elsewhere' }, after, last, true)).toBe(false)
+  })
+  it('takes only a row with an image for a prompt of images only', () => {
+    expect(landed({ text: '' }, [...before, row('assistant', [text('a reply')])], last, true)).toBe(false)
+    expect(landed({ text: '' }, [...before, row('user', [{ type: 'image', asset: 'a' }])], last, true)).toBe(true)
+  })
   it('counts every row of a session that had none at the send', () => {
     expect(landed({ text: 'next' }, before, '')).toBe(true)
   })

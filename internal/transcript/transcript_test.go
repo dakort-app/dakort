@@ -205,6 +205,27 @@ func TestAPIErrorCode(t *testing.T) {
 	}
 }
 
+// A prompt sent while a turn ran has no user row, only a queued_command
+// attachment (the shape claude 2.1.333 wrote). It stands as a prompt under
+// the uuid its echo carried; queued task news and a coordinator's message
+// to a subagent do not.
+func TestQueuedPrompt(t *testing.T) {
+	path := writeFixture(t, []string{
+		`{"parentUuid":"a1","isSidechain":false,"attachment":{"type":"queued_command","prompt":[{"type":"text","text":"why not on deadlines"}],"source_uuid":"echo1","commandMode":"prompt","origin":{"kind":"human"}},"type":"attachment","uuid":"att1","timestamp":"2026-11-30T03:56:23.575Z","sessionId":"s1"}`,
+		`{"parentUuid":"att1","isSidechain":false,"attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b1</task-id>\n</task-notification>","commandMode":"task-notification"},"type":"attachment","uuid":"att2","timestamp":"2026-11-30T03:56:24.000Z","sessionId":"s1"}`,
+		`{"parentUuid":"att2","isSidechain":true,"attachment":{"type":"queued_command","prompt":"Status check","source_uuid":"c1","origin":{"kind":"coordinator"},"isMeta":true},"type":"attachment","uuid":"att3","timestamp":"2026-11-30T03:56:25.000Z","sessionId":"s1"}`,
+		`{"parentUuid":"att3","isSidechain":false,"attachment":{"type":"queued_command","prompt":"pls continue"},"type":"attachment","uuid":"att4","timestamp":"2026-11-30T03:56:26.000Z","sessionId":"s1"}`,
+		`{"parentUuid":"att4","isSidechain":false,"attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b2</task-id>\n</task-notification>"},"type":"attachment","uuid":"att5","timestamp":"2026-11-30T03:56:27.000Z","sessionId":"s1"}`,
+	}, "")
+	rows, _, err := (&transcript.Reader{Path: path}).After(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].UUID != "echo1" || rows[0].PromptText() != "why not on deadlines" || rows[1].UUID != "att4" || rows[1].PromptText() != "pls continue" {
+		t.Fatalf("rows %+v", rows)
+	}
+}
+
 func TestTail(t *testing.T) {
 	path := writeFixture(t, fixtureLines, partialLine)
 	r := &transcript.Reader{Path: path}
@@ -472,6 +493,70 @@ func TestBigSession(t *testing.T) {
 	}
 	t.Logf("rows %d (%v), images %d (%d distinct files), payload %.1f MB, All %v, Tail(50) %v, Head %v (%d KB)",
 		len(rows), roles, images, len(entries), float64(len(js))/1e6, allTime, tailTime, headTime, info.Scanned>>10)
+}
+
+// A prompt sent while a turn runs: the CLI writes it as a queued_command
+// attachment only, and the reader shows it once, as a prompt under the uuid
+// of its echo (the row the page waits for).
+func TestRealQueuedPrompt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real CLI test")
+	}
+	bin, err := claude.FindBinary()
+	if err != nil {
+		t.Skip(err)
+	}
+	cwd := testcwd.New(t)
+	id := testcwd.UUID()
+	p, err := claude.Start(context.Background(), claude.Options{
+		Bin: bin, Cwd: cwd, Model: "haiku", SessionID: id, ReplayUserMessages: true, PermissionMode: "bypassPermissions",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.Send(agent.Message{Text: "Use the Bash tool to run exactly: sleep 8 . Then reply with the single word: slept"}); err != nil {
+		t.Fatal(err)
+	}
+	const second = "Reply with exactly one word: kiwi"
+	var echo string
+	sent, results := false, 0
+	for ev := range p.Events() {
+		if ev.Kind == agent.KindAssistant && !sent {
+			sent = true // the first turn is under way
+			if err := p.Send(agent.Message{Text: second}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ev.Replay && strings.Contains(ev.Text, second) {
+			echo = ev.UUID
+		}
+		if ev.Kind == agent.KindResult {
+			if results++; results == 2 || ev.Result.NumTurns > 1 && echo != "" {
+				break
+			}
+		}
+	}
+	p.Close()
+	if echo == "" {
+		t.Fatal("no echo of the second prompt")
+	}
+	rows, err := (&transcript.Reader{Path: transcript.SessionPath(cwd, id)}).All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, row := range rows {
+		if row.PromptText() == second {
+			n++
+			if row.UUID != echo {
+				t.Errorf("the prompt's row is %q, its echo %q", row.UUID, echo)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d rows with the second prompt, want 1: %v", n, uuids(rows))
+	}
 }
 
 // A real turn, then its transcript: the uuid the CLI echoes for the prompt

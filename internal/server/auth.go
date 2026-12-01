@@ -97,7 +97,7 @@ var installFiles = map[string]bool{
 func (s *Server) cookie(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/login", "/api/login", "/api/setup":
+		case "/login", "/api/login", "/api/setup", "/pair":
 			next.ServeHTTP(w, r)
 			return
 		}

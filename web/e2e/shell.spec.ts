@@ -768,17 +768,22 @@ test('the projects header fits a narrow sidebar', async ({ page }, info) => {
   await page.evaluate(() => localStorage.removeItem('dakort.explorerWidth'))
 })
 
-// The Other devices panel (in the settings menu): on the computer the
-// first opening asks for a password, then it shows the address and a QR
-// code with a Change password link; Tailscale off is said in the panel.
-// The server's answers are played here, so the check does not depend on
-// this machine's Tailscale.
-test('the devices panel asks for a password once, then shows the address and a code', async ({ page }, info) => {
+// The Other devices panel (in the settings menu): a QR code that logs a
+// device in comes first, no password asked (it once opened on a form to
+// invent one); the address and a password follow, set on request and then
+// changeable; Tailscale off is said in the panel. The server's answers
+// are played here, so the check does not depend on this machine's
+// Tailscale.
+test('the devices panel leads with a QR code that logs a device in', async ({ page }, info) => {
   await openSession(page, (l) => l[0])
   const addr = 'http://laptop.example.ts.net:3003/'
   let state = { tailscale: 'up', addrs: [{ url: addr, kind: 'tailnet' }], localUrl: 'http://127.0.0.1:3003/', passwordSet: false, local: true }
   await page.route('**/api/devices', (route) => route.fulfill({ json: state }))
-  await page.route('**/api/devices/qr?**', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><rect width="1" height="1"/></svg>' }))
+  const minted: string[] = []
+  await page.route('**/api/devices/pair', (route) => {
+    minted.push(route.request().postDataJSON().url)
+    route.fulfill({ json: { link: addr + 'pair?code=' + 'ab'.repeat(16), qr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><rect width="1" height="1"/></svg>', expires: new Date(Date.now() + 600_000).toISOString() } })
+  })
   const chosen: string[] = []
   await page.route('**/api/password', (route) => {
     chosen.push(route.request().postDataJSON().password)
@@ -796,6 +801,16 @@ test('the devices panel asks for a password once, then shows the address and a c
   }
   await open()
   const sheet = page.locator('.sheet')
+  await expect(sheet).toContainText('no password')
+  await expect(sheet).not.toContainText('Choose a password')
+  await expect(sheet.locator('img.devices-qr')).toHaveAttribute('src', /^data:image\/svg\+xml/)
+  expect(minted).toEqual([addr])
+  await expect(sheet.locator('.devices-addr').first()).toHaveText(addr)
+  await expect(sheet.locator('.devices-addr').first()).toHaveAttribute('target', '_blank')
+  await sheet.getByRole('button', { name: 'New code' }).click()
+  await expect.poll(() => minted.length).toBe(2)
+  // The password, only when asked for.
+  await sheet.getByRole('button', { name: 'Set a password' }).click()
   await expect(sheet).toContainText('Choose a password')
   await sheet.getByLabel('Password', { exact: true }).fill('correct horse')
   await sheet.getByLabel('The same again').fill('correct horsE')
@@ -804,22 +819,20 @@ test('the devices panel asks for a password once, then shows the address and a c
   await sheet.getByLabel('The same again').fill('correct horse')
   await sheet.getByRole('button', { name: 'Set password' }).click()
   expect(chosen).toEqual(['correct horse'])
-  await expect(sheet).toContainText('scan this')
-  await expect(sheet.locator('.devices-addr').first()).toHaveText(addr)
-  await expect(sheet.locator('.devices-addr').first()).toHaveAttribute('target', '_blank')
-  await expect(sheet.locator('img.devices-qr')).toHaveAttribute('src', '/api/devices/qr?url=' + encodeURIComponent(addr))
+  await expect(sheet).toContainText('no password')
   await sheet.getByRole('button', { name: 'Change password' }).click()
   await expect(sheet).toContainText('A new password')
   await sheet.getByRole('button', { name: 'Cancel' }).click()
-  await expect(sheet).toContainText('scan this')
+  await expect(sheet.locator('img.devices-qr')).toBeVisible()
   await sheet.getByRole('button', { name: 'Close' }).click()
   await expect(page.locator('.sheet')).toHaveCount(0)
 
-  // Tailscale off: said in the panel, no address.
+  // Tailscale off: said in the panel, no address, no code.
   state = { ...state, tailscale: 'down', addrs: [] }
   await open()
   await expect(sheet).toContainText('not running')
   await expect(sheet.locator('.devices-addr')).toHaveCount(0)
+  await expect(sheet.locator('.devices-qr')).toHaveCount(0)
 })
 
 // The devices panel when the server cannot list the addresses: what
@@ -1165,7 +1178,19 @@ async function phoneTerminal(page: Page, folder: string) {
 // a project row, a tab, a tool row and a group's header. Each kind is put
 // in each place and measured there (the place's own rules apply).
 test('status marks are one size everywhere', async ({ page }) => {
-  await openSession(page, quiet)
+  // It needs a tool run to measure: the newest quiet session may be a
+  // chat with none, which failed this check on 2026-12-01.
+  await page.goto('/login?token=' + token)
+  const list: Session[] = await (await page.request.get('/api/sessions')).json()
+  let id = ''
+  for (const s of list.filter((x) => x.provider !== 'codex' && !x.heldBy && Date.now() - Date.parse(x.updated ?? '') > 10 * 60_000).slice(0, 15)) {
+    const t: { rows: { blocks?: { type: string }[] }[] } = await (await page.request.get(`/api/sessions/${s.id}/rows?n=200`)).json()
+    if (t.rows.some((r) => r.blocks?.some((b) => b.type === 'tool_use'))) {
+      id = s.id
+      break
+    }
+  }
+  await openSession(page, (l) => l.find((s) => s.id === id) ?? quiet(l))
   const places = ['.folder-list .folder-row .row-end', '.tabs-row .tab.active .tab-x', '.transcript .tool-run .tool-line:not(.run-line) .tool-mark', '.transcript .run-line .tool-mark']
   await page.locator('.transcript .run-line').first().click()
   if (!(await page.locator('.folder-list').isVisible())) await page.getByRole('button', { name: 'Show the sidebar', exact: true }).click()

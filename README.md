@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/hero.png" width="860" alt="Dakort on a laptop, half light and half dark: a Claude Code session with the file it changed open beside it, and the same session on two phones, dark and light">
+  <img src="docs/hero.png" width="860" alt="Dakort, half dark and half light: a Claude Code session in the demo-app project with App.tsx open beside it">
 </p>
 
 ## Install

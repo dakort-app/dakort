@@ -6,7 +6,10 @@ BRIEF.md export-ignore
 CLAUDE.md export-ignore
 RELEASE.md export-ignore
 NEXT.md export-ignore
-scripts export-ignore
+scripts/** export-ignore
+# The one script the public release workflow runs (goreleaser's macOS
+# signing hook), so it has to ship.
+scripts/sign-macos.sh -export-ignore
 
 # The built web app the binary embeds, so GitHub's language bar counts the
 # Go and the TypeScript in web/src, not the bundles and the PDF worker.

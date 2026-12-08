@@ -6,7 +6,7 @@
 
 <p align="center">
   The sessions you already have, in the browser you already have open.<br>
-  One 6 MB Go binary, on your laptop or your phone.
+  Written in Go: a 6 MB download that starts in half a second and idles around 60 MB.
 </p>
 
 <p align="center">
@@ -20,8 +20,8 @@
 <p align="center">
   <a href="#install"><strong>Install</strong></a> ·
   <a href="https://dakort-app.github.io/">Website</a> ·
-  <a href="#how-it-compares">How it compares</a> ·
   <a href="#why-dakort">Why Dakort</a> ·
+  <a href="#how-it-compares">How it compares</a> ·
   <a href="docs/install.md">Install guide</a> ·
   <a href="docs/faq.md">FAQ</a> ·
   <a href="https://github.com/dakort-app/dakort/discussions">Discussions</a>
@@ -36,38 +36,6 @@
 We usually have four projects open with three or four agent sessions each.
 In a terminal that's a dozen windows, and none of them says which agent
 just finished. Dakort puts them in the browser instead.
-
-## How it compares
-
-| | **Dakort** | [T3 Code](https://github.com/pingdotgg/t3code) | [CloudCLI](https://github.com/siteboon/claudecodeui) | [Verre](https://github.com/EveningStudy/verre) | Claude & Codex apps |
-|:--|:-:|:-:|:-:|:-:|:-:|
-| **Install** | | | | | |
-| One binary under 20 MB, no Node or Electron | ✅ | ❌ | ❌ | ✅ | ❌ |
-| Runs in the browser you already have open | ✅ | ✅ | ✅ | ✅ | ❌ |
-| macOS, Windows and Linux | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Open source | ✅ | ✅ | ✅ | ✅ | ❌ |
-| No telemetry | ✅ | ❌ | ➖ | ➖ | ❌ |
-| **Sessions** | | | | | |
-| Claude Code and Codex in one place | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Sessions you started in a terminal, live both ways | ✅ | 🟡 | 🟡 | 🟡 | 🟡 |
-| Built-in terminals | ✅ | ✅ | ✅ | ❌ | 🟡 |
-| 10+ other agents (Cursor, Gemini, OpenCode...) | ❌ | ✅ | ❌ | ✅ | ❌ |
-| **Files** | | | | | |
-| File tree and editor beside the chat | ✅ | ✅ | ✅ | ❌ | ➖ |
-| Diffs of what the agent changed | ✅ | ✅ | ✅ | ✅ | ✅ |
-| PDF viewer | ✅ | ✅ | ➖ | ❌ | ➖ |
-| LaTeX PDF: click it to jump to the source line (SyncTeX) | ✅ | ❌ | ➖ | ❌ | ❌ |
-| Word and Excel files, rendered | ✅ | 🟡 | ➖ | ❌ | ➖ |
-| Commit and push from the app | ❌ | ✅ | ✅ | ❌ | ✅ |
-| **Phone** | | | | | |
-| Your phone, over your own network (no relay) | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Native iOS and Android apps | ❌ | ✅ | 🟡 | ❌ | ✅ |
-| Push notifications | ❌ | ✅ | ➖ | ➖ | ✅ |
-
-✅ yes · 🟡 partly · ❌ no · ➖ not in their docs. Downloads: Dakort 6 MB,
-Verre 5 to 17 MB, T3 Code 132 to 171 MB. Checked December 2026 against each
-project's README and docs. Corrections welcome in
-[Discussions](https://github.com/dakort-app/dakort/discussions).
 
 ## Install
 
@@ -91,14 +59,22 @@ your phone, updates and uninstalling.
 
 ## Why Dakort
 
-### One Go binary, 6 MB, in the browser you have open
+### Written in Go, so it's tiny
 
-Dakort is a single Go binary with the web UI built in and two dependencies.
-The download is 6 MB, it is ready in about half a second, and on our
-machine it serves 16 projects and 459 sessions in about 60 MB of memory.
-The Electron agent apps we checked are 226 to 500 MB downloads. There is
-no Node, no Electron and no runtime to install, on macOS, Windows or
-Linux.
+Dakort is one Go binary with the whole web UI inside. Download 6 MB, start
+it, and it's ready in about half a second. On our machine it serves 16
+projects and 459 sessions in about 60 MB of memory. Nothing else to
+install on macOS, Windows or Linux.
+
+| Download size | |
+|:--|--:|
+| **Dakort** (Go) | **6 MB** |
+| opcode (Tauri) | 13 MB |
+| Vibe Kanban (Rust, run with Node.js) | 47 MB + Node.js |
+| T3 Code (Electron) | 132 to 171 MB |
+| Emdash (Electron) | 173 to 227 MB |
+| Paradev, formerly Superset (Electron) | 239 to 275 MB |
+| Codex app (Electron) | 497 MB |
 
 Give a project a browser tab of its own and the tab's icon turns green
 when an agent there finishes, so the tab strip tells you which one to look
@@ -142,6 +118,34 @@ updates on every recompile and SyncTeX works both ways. ⌘-click the PDF
 <p align="center">
   <img src="docs/demo-latex.gif" width="860" alt="Claude fixes two typos in a .tex file and recompiles; the PDF beside it updates, then a ⌘-click in the PDF opens main.tex at that line">
 </p>
+
+## How it compares
+
+| | **Dakort** | [T3 Code](https://github.com/pingdotgg/t3code) | [CloudCLI](https://github.com/siteboon/claudecodeui) | [Vibe Kanban](https://github.com/BloopAI/vibe-kanban) | [opcode](https://github.com/winfunc/opcode) | [Paradev](https://github.com/superset-sh/superset) | Claude & Codex apps |
+|:--|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **Light** | | | | | | | |
+| Under 20 MB to download | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| One native binary, no Node or Electron | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Runs in the browser you already have open | ✅ | ✅ | ✅ | ✅ | 🟡 | 🟡 | ❌ |
+| macOS, Windows and Linux | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| **Private** | | | | | | | |
+| Open source | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| No telemetry | ✅ | ❌ | ➖ | ❌ | 🟡 | ❌ | ❌ |
+| Phone over your own network, no relay | ✅ | ✅ | ✅ | ➖ | ❌ | ➖ | ❌ |
+| **Sessions** | | | | | | | |
+| Claude Code and Codex | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ |
+| Sessions you started in a terminal, live both ways | ✅ | 🟡 | 🟡 | ➖ | 🟡 | ➖ | 🟡 |
+| A browser tab per project that shows when the agent is done | ✅ | ➖ | ➖ | ➖ | ❌ | ❌ | ❌ |
+| Built-in terminals | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | 🟡 |
+| **Files beside the agent** | | | | | | | |
+| Code editor | ✅ | ✅ | ✅ | ➖ | 🟡 | ➖ | ➖ |
+| PDF viewer | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ |
+| LaTeX PDF with click-to-source (SyncTeX) | ✅ | ❌ | ➖ | ➖ | ➖ | ➖ | ❌ |
+| Word and Excel, rendered | ✅ | 🟡 | ➖ | ➖ | ➖ | ➖ | ➖ |
+
+✅ yes · 🟡 partly · ❌ no · ➖ not in their docs. Checked December 2026
+against each project's README, docs and latest release. Something wrong? Tell us in
+[Discussions](https://github.com/dakort-app/dakort/discussions) and we'll fix it.
 
 ## Also in Dakort
 

@@ -4,7 +4,6 @@ import { tipPath } from './FolderBar'
 import { api, getJSON } from './api'
 import { ago, baseName, folderHash, parentPath } from './route'
 import { CloseIcon, FolderIcon, Icon, ProjectIcon, SearchIcon } from './icons'
-import { cliLabel, cliSays, releasesURL, useConfig } from './config'
 import { refreshLists, useStore } from './store'
 import { ErrorMark } from './ToolView'
 import type { Folder, Session } from './types'
@@ -58,8 +57,9 @@ export async function openProject(path: string) {
 // empty home page list it: the name and its age, then the session count
 // and the latest session's title. The parent folder joins that line only
 // when two rows share a name (the same parent on every row said nothing);
-// the whole path is in the row's tip.
-export function ProjectRow({ f, latest, showPath, onPick }: { f: Folder; latest?: Session; showPath?: boolean; onPick: (path: string) => void }) {
+// the whole path is in the row's tip. Bare (the Open project sheet) is
+// the name and its age alone, the parent only when two names clash.
+export function ProjectRow({ f, latest, showPath, bare, onPick }: { f: Folder; latest?: Session; showPath?: boolean; bare?: boolean; onPick: (path: string) => void }) {
   return (
     <li className="item project-row" role="button" tabIndex={0} data-tip={tipPath(f.path)} data-tip-place="below" onKeyDown={activate(() => onPick(f.path))} onClick={() => onPick(f.path)}>
       <ProjectIcon />
@@ -68,11 +68,15 @@ export function ProjectRow({ f, latest, showPath, onPick }: { f: Folder; latest?
           <span className="item-title ellipsis">{baseName(f.path)}</span>
           <span className="faint small age">{ago(f.updated)}</span>
         </div>
-        <div className="faint small ellipsis">
-          {showPath ? 'in ' + baseName(parentPath(f.path)) + ' · ' : ''}
-          {f.sessions} session{f.sessions === 1 ? '' : 's'}
-          {latest ? ' · ' + latest.title : ''}
-        </div>
+        {bare ? (
+          showPath && <div className="faint small ellipsis">in {baseName(parentPath(f.path))}</div>
+        ) : (
+          <div className="faint small ellipsis">
+            {showPath ? 'in ' + baseName(parentPath(f.path)) + ' · ' : ''}
+            {f.sessions} session{f.sessions === 1 ? '' : 's'}
+            {latest ? ' · ' + latest.title : ''}
+          </div>
+        )}
       </div>
     </li>
   )
@@ -82,12 +86,6 @@ export function ProjectRow({ f, latest, showPath, onPick }: { f: Folder; latest?
 // yet, and can browse the disk for one that has none.
 export function OpenFolder(props: { onClose: () => void }) {
   const folders = useStore((s) => s.folders)
-  const sessions = useStore((s) => s.sessions)
-  const build = useStore((s) => s.build) // the one place the version shows, with the projects header's tooltip
-  // And the CLIs', from their last update: what each said
-  // in its tip, and a failure in words (an install that cannot update
-  // itself stays behind otherwise, unseen).
-  const upd = useConfig().cliUpdates
   const [q, setQ] = useState('')
   const [err, setErr] = useState<Fault | null>(null)
   const [browsing, setBrowsing] = useState(false)
@@ -98,7 +96,6 @@ export function OpenFolder(props: { onClose: () => void }) {
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
   const needle = q.trim().toLowerCase()
   const recent = folders.filter((f) => !f.open && !f.missing && (!needle || f.path.toLowerCase().includes(needle)))
-  const latest = (path: string) => sessions.find((s) => s.folder === path)
   const pick = async (path: string) => {
     try {
       await openProject(path)
@@ -123,38 +120,17 @@ export function OpenFolder(props: { onClose: () => void }) {
             <SearchIcon />
             <Input className="filter h-8 pl-[calc(var(--sp-3)+var(--icon)+var(--sp-3)-1px)]" type="search" autoFocus={!coarse} onFocus={() => setTyping(true)} placeholder="Filter recent projects" aria-label="Filter recent projects" value={q} onChange={(e) => setQ(e.target.value)} />
           </span>
-          <Button variant="outline" size="sm" onClick={() => setBrowsing(true)}>
-            Browse…
+          <Button variant="outline" size="icon-sm" className="size-8 text-muted-foreground hover:text-foreground" data-tip="Browse folders" aria-label="Browse folders" onClick={() => setBrowsing(true)}>
+            <Icon name="folder-open" />
           </Button>
         </div>
         {err && <Problem {...err} className="in-sheet" />}
         <ul className="list scroll">
           {recent.map((f) => (
-            <ProjectRow key={f.path} f={f} latest={latest(f.path)} showPath={recent.some((g) => g !== f && baseName(g.path) === baseName(f.path))} onPick={pick} />
+            <ProjectRow key={f.path} f={f} bare showPath={recent.some((g) => g !== f && baseName(g.path) === baseName(f.path))} onPick={pick} />
           ))}
           {!recent.length && <li className="faint pad">Nothing matches.</li>}
         </ul>
-        {build && (
-          <div className="sheet-foot">
-            <span className="sheet-version faint small">
-              <a href={releasesURL} target="_blank" rel="noopener noreferrer">
-                Dakort {build}
-              </a>
-              {(['claude', 'codex'] as const).map((name) => {
-                const u = upd?.[name]
-                if (!u) return null
-                const failed = u.state === 'failed'
-                const checked = `(checked ${ago(u.at) === 'now' ? 'just now' : ago(u.at) + ' ago'})`
-                return (
-                  <span key={name} className={cn('cli-version', failed && 'failed')} title={[u.state === 'updated' && u.was ? `Updated from ${u.was} to ${u.version}` : u.said, checked, u.state === 'managed' ? cliSays(u) : ''].filter(Boolean).join(' ')}>
-                    {' · '}
-                    {failed ? `${cliLabel(name)} ${cliSays(u).replace(/^D/, 'd')}` : `${cliLabel(name)} ${u.version ?? ''}`.trim()}
-                  </span>
-                )
-              })}
-            </span>
-          </div>
-        )}
       </div>
     </div>
   )

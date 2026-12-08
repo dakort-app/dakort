@@ -16,6 +16,7 @@
 //	POST /api/browse/mkdir                     {path, name}: make a new folder there to open
 //	GET  /api/files/list|raw|stat?root=R&path=P  a known folder's files (files.go)
 //	POST /api/files/save?root=R&path=P          {text, base}: write an edited text file (save.go)
+//	POST /api/files/rename|create|reveal?root=R&path=P  the file tree's menu (fileops.go)
 //	POST /api/sessions                        start a new session: {promptId, cwd, text, images, model, permissionMode}
 //	GET  /api/sessions/{id}/rows               ?before=OFF&n=N  older page (OFF omitted: the newest rows)
 //	                                           ?after=OFF       everything appended since OFF
@@ -25,10 +26,11 @@
 //	POST /api/sessions/{id}/interrupt          stops the turn; answers {queued}: the queue, taken back (queue.go)
 //	POST /api/sessions/{id}/unqueue/{promptId} a queued message taken back (queue.go)
 //	POST /api/sessions/{id}/leftovers/{pid}/stop ends a process a turn left running (leftovers.go)
-//	POST /api/sessions/{id}/settings           {idleCompact, effort, ultracode, chrome}: kept at once (compact.go)
+//	POST /api/sessions/{id}/settings           {idleCompact, effort, ultracode, chrome, webSearch}: kept at once (compact.go)
 //	POST /api/sessions/{id}/rename             {title}: name it, through the CLI's /rename (compact.go)
 //	GET  /api/events?last=ID                   the event stream (Server-Sent Events)
 //	GET  /api/assets/{name}                    an image or PDF a row refers to
+//	GET  /api/trash                            what is in the app's trash, newest first (trashlist.go)
 //	POST /api/restart                          restart for a new build once no turn runs (restart.go)
 //	POST /api/cli/{name}/update                runs `claude update` or `codex update` now; answers what came of it (cliupdate.go)
 //	GET  /api/commands?folder=F                the slash commands the composer offers (commands.go)
@@ -60,6 +62,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dakort-app/dakort/internal/claude"
@@ -70,6 +73,10 @@ import (
 
 //go:embed ui
 var uiFiles embed.FS
+
+// UIFile is a file of the built-in UI, by its path under ui/ (setup puts
+// the app's icon beside the shortcut it makes).
+func UIFile(name string) ([]byte, error) { return uiFiles.ReadFile("ui/" + name) }
 
 // Rows per page when the client does not say; capped so a phone never
 // pulls a large session in one request.
@@ -112,10 +119,12 @@ type Config struct {
 	CLIUpdate  CLIUpdateConfig // a daily `claude update` (cliupdate.go); off unless On
 	WarmModels bool            // ask the CLIs for their model lists at start, for the picker
 	Version    string          // the build, told to every page in its snapshot (a page from an older build reloads itself)
+	UIDir      string          // serve the UI from this folder instead of the built-in one, re-read when it changes (uidir.go)
 	Devices    func() Devices  // where other devices reach this computer (devices.go); nothing known when nil
 }
 
 type Server struct {
+	ui     *uiServer
 	token  string
 	idx    *index.Index
 	assets transcript.Dir
@@ -154,6 +163,7 @@ type Server struct {
 }
 
 func New(c Config) *Server {
+	fixedClaude, fixedCodex := c.ClaudeBin != "", c.CodexBin != ""
 	if c.ClaudeBin == "" {
 		c.ClaudeBin, _ = claude.FindBinary() // sends fail with a clear error if empty
 	}
@@ -170,6 +180,14 @@ func New(c Config) *Server {
 		idx: c.Index, assets: c.Assets, hub: newHub(), stop: make(chan struct{}),
 		store: loadFolders(c.Folders), moves: loadMoves(c.Moves), seen: loadSeen(c.Seen), tabs: loadTabs(c.Tabs), ping: c.PingEvery, pw: &passwords{file: c.Password}, trash: c.Trash, restart: c.Restart}
 	s.hub.build = c.Version
+	s.ui = &uiServer{}
+	if c.UIDir == "" {
+		ui, _ := fs.Sub(uiFiles, "ui")
+		files := loadUI(ui)
+		s.ui.files.Store(&files)
+	} else {
+		s.watchUI(c.UIDir)
+	}
 	s.signins.env = c.CLIEnv
 	s.autoUpdate = c.Release.On && c.Release.Auto && c.Release.Update != nil && autoUpdates(c.Version)
 	s.devices = c.Devices
@@ -178,6 +196,23 @@ func New(c Config) *Server {
 		c.Index.SetMoved(s.moves.apply)
 	}
 	s.runner = newRunner(s.hub, c.Index, c.ClaudeBin, c.CodexBin, c.MaxTurns, func() { s.refresh(true) })
+	// A program named in the config is the one to run, never another copy.
+	if fixedClaude {
+		s.runner.clis.findClaude = nil
+	}
+	if fixedCodex {
+		s.runner.clis.findCodex = nil
+	}
+	s.runner.onTooOld = func(cli string) bool {
+		if s.updaterBin(cli) == "" {
+			return false // not one the app can update (the desktop app's codex)
+		}
+		if u := s.cliUpd.get(cli); u != nil && time.Since(u.At) < 2*time.Minute {
+			return false // one just ran and left it old: setup's turn
+		}
+		go s.updateCLI(cli) // one at a time; a send while it runs waits in line, then returns
+		return true
+	}
 	// The model lists take a few seconds to ask for; have them ready
 	// before the first page asks (GET /api/config). Not in tests: each
 	// would start two CLIs for nothing.
@@ -247,6 +282,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/files/upload", s.uploadFile)
 	mux.HandleFunc("POST /api/files/delete", s.deleteFile)
 	mux.HandleFunc("POST /api/files/restore", s.restoreFile)
+	mux.HandleFunc("POST /api/files/rename", s.renameFile)
+	mux.HandleFunc("POST /api/files/create", s.createFile)
+	mux.HandleFunc("POST /api/files/reveal", s.revealFile)
 	mux.HandleFunc("GET /api/here", s.here)
 	mux.HandleFunc("GET /api/files/archive", s.archiveFile)
 	mux.HandleFunc("GET /api/files/synctex/view", s.syncView)
@@ -263,6 +301,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/sessions/{id}/delete", s.deleteSession)
 	mux.HandleFunc("POST /api/sessions/{id}/settings", s.sessionSettings)
 	mux.HandleFunc("POST /api/sessions/{id}/rename", s.rename)
+	mux.HandleFunc("GET /api/trash", s.listTrash)
 	mux.HandleFunc("POST /api/trash/{name}/restore", s.restoreSession)
 	mux.HandleFunc("GET /api/config", s.config)
 	mux.HandleFunc("GET /api/claude/default", s.handleClaudeDefault)
@@ -298,8 +337,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/terms/{id}/resize", s.termResize)
 	mux.HandleFunc("POST /api/terms/{id}/close", s.termClose)
 	mux.HandleFunc("GET /api/assets/{name}", s.asset)
-	ui, _ := fs.Sub(uiFiles, "ui")
-	mux.Handle("GET /", cachedUI(ui))
+	mux.Handle("GET /", s.ui)
 	return s.auth(mux)
 }
 
@@ -325,6 +363,14 @@ type uiFile struct {
 // files have no modification time, so without one a phone refetches the
 // whole app on every load; with it a reload is a 304.
 func cachedUI(ui fs.FS) http.Handler {
+	u := &uiServer{}
+	files := loadUI(ui)
+	u.files.Store(&files)
+	return u
+}
+
+// loadUI reads every file of a UI into memory, ready to serve.
+func loadUI(ui fs.FS) map[string]*uiFile {
 	files := map[string]*uiFile{}
 	fs.WalkDir(ui, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -351,34 +397,43 @@ func cachedUI(ui fs.FS) http.Handler {
 		files["/"+p] = f
 		return nil
 	})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := r.URL.Path
-		if strings.HasSuffix(name, "/") {
-			name += "index.html"
-		}
-		f, ok := files[name]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		h := w.Header()
-		h.Set("ETag", f.etag)
-		h.Set("Cache-Control", "no-cache") // keep it, but ask each time
-		h.Set("Vary", "Accept-Encoding")
-		h.Set("Content-Type", f.ctype)
-		h.Set("X-Content-Type-Options", "nosniff")
-		if r.Header.Get("If-None-Match") == f.etag {
-			w.WriteHeader(http.StatusNotModified)
-			return
-		}
-		body := f.data
-		if f.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-			body = f.gz
-			h.Set("Content-Encoding", "gzip")
-		}
-		h.Set("Content-Length", strconv.Itoa(len(body)))
-		w.Write(body)
-	})
+	return files
+}
+
+// uiServer serves the UI loaded last. A UI folder (uidir.go) swaps it while
+// the server runs.
+type uiServer struct {
+	files atomic.Pointer[map[string]*uiFile]
+}
+
+func (u *uiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	files := *u.files.Load()
+	name := r.URL.Path
+	if strings.HasSuffix(name, "/") {
+		name += "index.html"
+	}
+	f, ok := files[name]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("ETag", f.etag)
+	h.Set("Cache-Control", "no-cache") // keep it, but ask each time
+	h.Set("Vary", "Accept-Encoding")
+	h.Set("Content-Type", f.ctype)
+	h.Set("X-Content-Type-Options", "nosniff")
+	if r.Header.Get("If-None-Match") == f.etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	body := f.data
+	if f.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		body = f.gz
+		h.Set("Content-Encoding", "gzip")
+	}
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	w.Write(body)
 }
 
 // poll refreshes the index while anyone watches the stream; nobody needs
@@ -441,8 +496,9 @@ type sessionView struct {
 	Effort         string `json:"effort,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
 	Ultracode      bool   `json:"ultracode,omitempty"`
-	Chrome         bool   `json:"chrome,omitempty"` // Claude in Chrome on for its turns
-	IdleCompact    bool   `json:"idleCompact"`      // compact when idle (compact.go); on unless switched off
+	Chrome         bool   `json:"chrome,omitempty"`    // Claude in Chrome on for its turns
+	WebSearch      string `json:"webSearch,omitempty"` // Codex's web search mode; empty is Codex's default
+	IdleCompact    bool   `json:"idleCompact"`         // compact when idle (compact.go); on unless switched off
 	// Seen: read up to this updated time, on any device (seen.go). The
 	// session is unread when Updated is later.
 	Seen time.Time `json:"seen"`
@@ -460,7 +516,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		}
 		st := s.runner.settingsOf(sess.ID)
 		out[i] = sessionView{Session: sess, Running: s.runner.running(sess.ID),
-			Model: st.model, Effort: st.effort, PermissionMode: st.permissionMode, Ultracode: st.ultracode, Chrome: st.chrome,
+			Model: st.model, Effort: st.effort, PermissionMode: st.permissionMode, Ultracode: st.ultracode, Chrome: st.chrome, WebSearch: st.webSearch,
 			IdleCompact: !st.noIdleCompact, Seen: s.seen.get(sess.ID)}
 		if sess.Cwd != "" {
 			out[i].Folder = paths[folderKey(sess.Cwd)]

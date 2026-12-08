@@ -331,6 +331,54 @@ test('a long project list scrolls in the sidebar', async ({ page }, info) => {
   await page.unroute('**/api/folders')
 })
 
+// The bar under the projects sets how many show before "N more", by whole
+// rows, and the browser keeps it: one person wanted four, another three.
+// Not on a phone, where the drawer scrolls. The extra folders are faked.
+test('dragging the bar under the projects shows more of them', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'a laptop handle')
+  const s = await openSession(page, quiet)
+  await page.route('**/api/folders', async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    const real = await (await r.fetch()).json()
+    const fake = Array.from({ length: 8 }, (_, i) => ({ path: s.folder!.slice(0, 3) + 'madetest-rows-' + i, open: true, sessions: 1 }))
+    return r.fulfill({ json: [...real, ...fake] })
+  })
+  await page.evaluate(() => localStorage.removeItem('dakort.projectRows'))
+  await page.reload()
+  await page.locator('.transcript [data-anchor]').first().waitFor()
+  const rows = page.locator('.folder-list > .folder-row:not(.more)')
+  const bar = page.locator('.rows-splitter')
+  await expect(rows).toHaveCount(3)
+  const one = (await rows.first().boundingBox())!.height
+  const box = (await bar.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 2 * (one + 2), { steps: 5 })
+  await page.mouse.up()
+  await expect(rows).toHaveCount(5)
+  await bar.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(rows).toHaveCount(4)
+  await page.reload()
+  await page.locator('.transcript [data-anchor]').first().waitFor()
+  await expect(rows).toHaveCount(4)
+  // An overshoot stops where the rows run out or the list is full: the bar
+  // stays in sight, and one step back shows one row fewer at once.
+  const b2 = (await bar.boundingBox())!
+  await page.mouse.move(b2.x + b2.width / 2, b2.y + b2.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b2.x + b2.width / 2, b2.y + 20 * (one + 2), { steps: 10 })
+  await page.mouse.up()
+  await expect(bar).toBeInViewport({ ratio: 1 })
+  const most = await rows.count()
+  expect(most).toBeGreaterThan(4)
+  await bar.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(rows).not.toHaveCount(most)
+  await page.evaluate(() => localStorage.removeItem('dakort.projectRows'))
+  await page.unroute('**/api/folders')
+})
+
 // Renaming a project from its row (move.go): a double-click (a long
 // press on a phone) gives a name box; a refusal says why under the row,
 // and a rename takes the page and its tabs to the new path. The server's

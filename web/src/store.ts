@@ -310,13 +310,17 @@ function handle(e: Ev) {
       refreshLists()
       catchUp()
       if (e.build) {
-        newBuild(e.build)
+        newBuild(e.build + ' ' + (e.ui ?? ''))
         set({ build: e.build })
       }
       if (e.latest) set({ latest: e.latest })
       break
     case 'release':
       set({ latest: e.latest ?? '' })
+      break
+    case 'ui':
+      // The UI folder changed under a running server (uidir.go).
+      if (state.build) newBuild(state.build + ' ' + (e.ui ?? ''))
       break
     case 'tabs':
       if (e.folder) set({ tabs: { ...state.tabs, [folderKey(e.folder)]: e.tabs ?? [] } })

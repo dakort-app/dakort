@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { api, postJSON } from './api'
 import { attachNow, ready, type Attachment } from './images'
+import { loadDraftImages, saveDraftImages } from './draftimages'
 import { noteProvider } from './local'
 import { cacheLifeMs, useConfig } from './config'
 import { windowFor } from './contextwindow'
@@ -69,7 +71,7 @@ const shortMode: Record<string, string> = { manual: 'Ask', acceptEdits: 'Edits',
 const draftKey = (key: string) => 'dakort.draft:' + key
 // A draft's images, kept while the page lives: the composer goes with its
 // tab, and a screenshot pasted before a visit to another session was gone
-// on the way back. (Too big for localStorage, so a reload still loses them.)
+// on the way back. IndexedDB keeps them over a reload (draftimages.ts).
 const draftImages = new Map<string, Attachment[]>()
 
 // The model a new session was sent with. Its pane mounts a fresh Composer
@@ -108,6 +110,7 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
     effort: session?.effort ?? '',
     ultracode: !!session?.ultracode,
     chrome: !!session?.chrome,
+    webSearch: session?.webSearch ?? '',
   })
   const [choice, setChoice] = useState<Choice>(fromSession)
   const [mode, setMode] = useState(used?.mode || session?.permissionMode || '')
@@ -125,6 +128,19 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
   // The menu: the usual modes, and a hidden one only for the session in it.
   const menuModes = (m: string) => allModes.filter((x) => modeList.includes(x) || x[0] === m)
   const missing = cfg.clis?.find((c) => c.name === provider && !c.found)
+  // A new session on a machine with only the other CLI starts on that one:
+  // a Codex-only person never meets Claude's "not installed".
+  // Once, and never over a pick made in this composer: picking the
+  // missing one shows how to install it.
+  const other = cfg.clis?.find((c) => c.name !== provider && c.found)
+  const picked = useRef(false)
+  useEffect(() => {
+    if (!session?.provider && !picked.current && missing && other) {
+      picked.current = true
+      setProvider(other.name)
+      rememberProvider(other.name)
+    }
+  }, [session?.provider, missing, other])
   const [error, setError] = useState('')
   // A send that did not go: why, in words (the message is back in the box).
   const [notSent, setNotSent] = useState<string | null>(null)
@@ -162,13 +178,13 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
     savedModel.current = session?.model
     setChoice((c) => ({ ...c, model: session?.model || '' }))
   }, [session?.model])
-  useEffect(() => setChoice((c) => ({ ...c, effort: session?.effort ?? '', ultracode: !!session?.ultracode, chrome: !!session?.chrome })), [session?.effort, session?.ultracode, session?.chrome])
+  useEffect(() => setChoice((c) => ({ ...c, effort: session?.effort ?? '', ultracode: !!session?.ultracode, chrome: !!session?.chrome, webSearch: session?.webSearch ?? '' })), [session?.effort, session?.ultracode, session?.chrome, session?.webSearch])
   // An effort, Ultracode or Chrome pick is the session's at once (a model goes with
   // the next send): kept only here, a tab switch or a reload lost it.
   const pickChoice = (c: Choice) => {
     setChoice(c)
-    if (id && (c.effort !== choice.effort || c.ultracode !== choice.ultracode || c.chrome !== choice.chrome)) {
-      postJSON(`/api/sessions/${id}/settings`, { effort: c.effort || 'default', ultracode: c.ultracode, chrome: c.chrome }).then(refreshLists, () => {})
+    if (id && (c.effort !== choice.effort || c.ultracode !== choice.ultracode || c.chrome !== choice.chrome || c.webSearch !== choice.webSearch)) {
+      postJSON(`/api/sessions/${id}/settings`, { effort: c.effort || 'default', ultracode: c.ultracode, chrome: c.chrome, webSearch: c.webSearch || 'default' }).then(refreshLists, () => {})
     }
   }
   useEffect(() => setMode(used?.mode || session?.permissionMode || ''), [used?.mode, session?.permissionMode])
@@ -178,6 +194,7 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
   // A new session's agent goes with its model: the model menu lists both.
   // A session with history keeps its agent; its menu offers no other.
   const pickProvider = (p: string, c: Choice) => {
+    picked.current = true
     setProvider(p)
     rememberProvider(p)
     setChoice(c)
@@ -189,9 +206,26 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
     if (text) localStorage.setItem(draftKey(key), text)
     else localStorage.removeItem(draftKey(key))
   }, [key, text])
+  // After a reload the draft's images come back from IndexedDB; until
+  // they have been read, nothing is written there (or the empty composer
+  // would wipe them first).
+  const restored = useRef('')
+  useEffect(() => {
+    if (draftImages.has(key)) return void (restored.current = key)
+    let live = true
+    loadDraftImages(key).then((list) => {
+      if (!live) return
+      restored.current = key
+      setImages((cur) => (cur.length || !list.length ? [...cur] : list))
+    })
+    return () => {
+      live = false
+    }
+  }, [key])
   useEffect(() => {
     if (images.length) draftImages.set(key, images)
     else draftImages.delete(key)
+    if (restored.current === key && images.every((a) => a.data)) void saveDraftImages(key, images)
   }, [key, images])
 
   // Grow with the text, up to a third of the screen. Measured with the box
@@ -324,6 +358,7 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
     body.effort = choice.effort || 'default'
     body.ultracode = choice.ultracode
     body.chrome = choice.chrome
+    body.webSearch = choice.webSearch || 'default'
     body.permissionMode = shownMode // what the chip shows is what runs
     if (force) body.force = true
     if (queue) body.queue = true
@@ -366,6 +401,32 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
   // Just after a message is queued the button stays Queue for a moment,
   // so a second tap on the same spot does not land on Stop.
   const [justQueued, setJustQueued] = useState(false)
+  // An attached image under the mouse shows bigger above it (where its
+  // left edge is, its foot just above the thumbnail).
+  // It waits a moment before opening, so passing over does not flash it,
+  // then grows in from the thumbnail, and fades out on the way off.
+  // Moving from one thumbnail to the next swaps it at once.
+  const [peek, setPeek] = useState<{ url: string; left: number; bottom: number; out?: boolean } | null>(null)
+  const peekTimer = useRef(0)
+  const peekShown = useRef(false)
+  peekShown.current = !!peek && !peek.out
+  const openPeek = (url: string, el: HTMLElement) => {
+    clearTimeout(peekTimer.current)
+    const show = () => {
+      const r = el.getBoundingClientRect()
+      setPeek({ url, left: r.left, bottom: window.innerHeight - r.top })
+    }
+    if (peekShown.current) show()
+    else peekTimer.current = window.setTimeout(show, 150)
+  }
+  const closePeek = (now = false) => {
+    clearTimeout(peekTimer.current)
+    if (now) return setPeek(null)
+    setPeek((p) => p && { ...p, out: true })
+    peekTimer.current = window.setTimeout(() => setPeek(null), 120)
+  }
+  useEffect(() => () => clearTimeout(peekTimer.current), [])
+  const showStop = !!turn && (!coarse || (!justQueued && !text.trim() && !images.length))
   const queuedT = useRef(0)
   const holdQueue = () => {
     setJustQueued(true)
@@ -550,19 +611,6 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
         ) : null}
         {uploading.length > 0 && <div className="notice faint small uploading">Uploading {uploading.join(', ')} to the project folder…</div>}
       </div>
-      {/* Images going with the message: under the stack, never scrolled away in it. */}
-      {images.length > 0 && (
-        <div className="attachments">
-          {images.map((im, i) => (
-            <span key={im.url} className="attachment">
-              <img src={im.url} alt="" />
-              <button className="tab-x" aria-label="Remove image" onClick={() => setImages(images.filter((_, j) => j !== i))}>
-                <XIcon />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
       <div
         className={cn(
           'composer-box rounded-xl border border-input bg-background shadow-xs transition-[color,box-shadow] has-[>textarea:focus]:border-ring/40 dark:bg-input/30',
@@ -576,11 +624,39 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
         }}
       >
         <SlashMenu menu={slash} pick={pickCommand} />
+        {/* Images going with the message: in the box, above the text, as in Claude desktop. */}
+        {images.length > 0 && (
+          <div className="attachments">
+            {images.map((im, i) => (
+              <span
+                key={im.url}
+                className="attachment"
+                onMouseEnter={(e) => !coarse && openPeek(im.url, e.currentTarget)}
+                onMouseLeave={() => closePeek()}
+              >
+                <img src={im.url} alt="" />
+                <button
+                  className="tab-x"
+                  aria-label="Remove image"
+                  onClick={() => {
+                    closePeek(true)
+                    setImages(images.filter((_, j) => j !== i))
+                  }}
+                >
+                  <XIcon />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {peek &&
+          images.some((im) => im.url === peek.url) &&
+          createPortal(<img className={'attach-peek' + (peek.out ? ' out' : '')} src={peek.url} alt="" style={{ left: peek.left, bottom: peek.bottom }} />, document.body)}
         <textarea
           ref={box}
           rows={1}
           value={text}
-          placeholder={id ? `Message ${who}` : 'Start a new session in this project'}
+          placeholder={id ? `Message ${who}` : `Ask ${who} anything`}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (!e.nativeEvent.isComposing && slash.onKey(e, pickCommand)) return
@@ -719,10 +795,13 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
             </span>
           ) : null}
           {id && (context || (!turn && !codex)) ? <Meter session={id} context={context} model={used?.model} cache={!turn && !codex} /> : null}
-          {/* One button at the row's end, as Claude desktop has it: Send;
-              during a turn Stop, which turns into Send (queued for the
-              turn's end) as soon as there is something to send. */}
-          {turn && !justQueued && !text.trim() && !images.length ? (
+          {/* One button at the row's end: Send, and Stop while a turn runs.
+              With a keyboard Stop stays for the whole turn and Enter queues
+              what is typed for the turn's end. On a touch screen (no Enter
+              to send) Stop turns into Send, queued, once there is something
+              to send, held a moment after a queue so a second tap cannot
+              stop the turn. */}
+          {showStop ? (
             <Button
               size="icon-sm"
               className={cn('send stop bg-foreground text-background hover:bg-foreground/90 disabled:opacity-100 pointer-coarse:rounded-[10px] pointer-coarse:border-4 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding', stopping && 'stopping')}
@@ -733,7 +812,8 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
             >
               <StopIcon />
             </Button>
-          ) : (
+          ) : null}
+          {showStop ? null : (
             <Button
               size="icon-sm"
               className="send pointer-coarse:rounded-[10px] pointer-coarse:border-4 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding"

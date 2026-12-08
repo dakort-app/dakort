@@ -68,6 +68,17 @@ test('a big session at phone size, with older pages loading in place', async ({ 
   }
 })
 
+// Older rows load on a scroll near the top. Rows too few to fill the view
+// give nothing to scroll (a running turn folds its steps into one row), and
+// "Loading older messages…" sat at the top until the turn ended (2026-12-02).
+test('rows too few to fill the view load older ones by themselves', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 6000 })
+  await openSession(page, (l) => l.reduce((a, b) => (b.size > a.size ? b : a)))
+  await expect
+    .poll(() => page.locator('.transcript').first().evaluate((e) => e.scrollHeight > e.clientHeight || !e.querySelector('.older')), { timeout: 10_000 })
+    .toBe(true)
+})
+
 // The mode chip offers Manual, Plan, Auto and Bypass (Edit automatically
 // and Don't ask only to a session in them), and shows the mode
 // the session's transcript says it last ran with (a terminal's "auto" once
@@ -1095,13 +1106,20 @@ test('a message sent during a turn is queued, and comes back on a stop', async (
 
   await play({ type: 'turn', session: s.id, state: 'running' })
   const box = page.locator('.composer textarea')
-  // One button at the row's end (Claude desktop's): Stop while the box is
-  // empty, Queue in its place once there is something to send.
+  // One button at the row's end. With a keyboard Stop stays for the whole
+  // turn and Enter queues; on a touch screen (no Enter to send) Stop turns
+  // into Queue once there is something to send.
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Queue', exact: true })).toHaveCount(0)
   await box.fill('madetest first')
-  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Queue', exact: true }).click()
+  if (info.project.name === 'desktop') {
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Queue', exact: true })).toHaveCount(0)
+    await box.press('Enter')
+  } else {
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Queue', exact: true }).click()
+  }
   await expect.poll(() => bodies.length).toBe(1)
   expect(bodies[0]).toMatchObject({ text: 'madetest first', queue: true })
   await expect(box).toHaveValue('')
@@ -1117,8 +1135,8 @@ test('a message sent during a turn is queued, and comes back on a stop', async (
   await expect(page.locator('.queued-item')).toHaveCount(1)
 
   // A stop hands the rest back too: with a draft in the box, Escape in it
-  // stops (the button there is Queue).
-  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+  // stops (on a touch screen the button there is Queue).
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(info.project.name === 'desktop' ? 1 : 0)
   await box.press('Escape')
   await expect(box).toHaveValue('madetest first\n\nmadetest second')
   await play({ type: 'queue', session: s.id })

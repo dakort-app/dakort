@@ -60,6 +60,7 @@ export type Session = {
   effort?: string
   ultracode?: boolean
   chrome?: boolean // Claude in Chrome on for its turns
+  webSearch?: string // Codex's web search: disabled, cached or live; empty is Codex's default (cached)
   permissionMode?: string
   idleCompact?: boolean // compacted shortly before its prompt cache expires; on unless switched off
 }
@@ -150,5 +151,6 @@ export type Ev = {
   tabs?: string[] // tabs: its open tabs now (absent: none)
   build?: string // snapshot: the server's version; a page from another build reloads itself once hidden
   latest?: string // release, snapshot: a newer release's tag
+  ui?: string // ui, snapshot: the served UI's fingerprint when it comes from a folder
   update?: string // release, snapshot: the tag the server is installing by itself (not shown; the page stays quiet)
 }

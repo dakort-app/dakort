@@ -208,6 +208,7 @@ func (s *Server) sessionSettings(w http.ResponseWriter, r *http.Request) {
 		Effort      string `json:"effort"`
 		Ultracode   *bool  `json:"ultracode"`
 		Chrome      *bool  `json:"chrome"`
+		WebSearch   string `json:"webSearch"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -216,17 +217,31 @@ func (s *Server) sessionSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "effort is a level's name (low, high, ...) or default", http.StatusBadRequest)
 		return
 	}
+	if req.WebSearch != "" && !webSearchMode(req.WebSearch) {
+		http.Error(w, "webSearch is disabled, cached, live or default", http.StatusBadRequest)
+		return
+	}
 	id := r.PathValue("id")
 	if req.IdleCompact != nil {
 		s.runner.setIdleCompact(id, *req.IdleCompact)
 	}
-	if req.Effort != "" || req.Ultracode != nil || req.Chrome != nil {
-		s.runner.settings(id, sendRequest{Effort: req.Effort, Ultracode: req.Ultracode, Chrome: req.Chrome})
+	if req.Effort != "" || req.Ultracode != nil || req.Chrome != nil || req.WebSearch != "" {
+		s.runner.settings(id, sendRequest{Effort: req.Effort, Ultracode: req.Ultracode, Chrome: req.Chrome, WebSearch: req.WebSearch})
 	}
-	if req.IdleCompact != nil || req.Effort != "" || req.Ultracode != nil || req.Chrome != nil {
+	if req.IdleCompact != nil || req.Effort != "" || req.Ultracode != nil || req.Chrome != nil || req.WebSearch != "" {
 		s.hub.publish(Ev{Type: "sessions"}) // other devices show it
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// webSearchMode: one of Codex's web_search modes, or default (Codex's own).
+// Anything else, empty included, is not a change.
+func webSearchMode(v string) bool {
+	switch v {
+	case "disabled", "cached", "live", "default":
+		return true
+	}
+	return false
 }
 
 // effortName: a short lowercase word, as the CLIs name their levels (Codex

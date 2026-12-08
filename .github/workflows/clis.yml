@@ -1,0 +1,58 @@
+# Getting Claude Code and Codex ready on a fresh machine, for real, with
+# the vendors' own installers, on all three systems (cmd/dakort/clisetup.go):
+#
+#   fresh:   neither CLI here; `dakort clis -install both` installs both
+#            and they must be new enough for the app.
+#   old:     an old Claude (2.0.28, from npm, which knows no
+#            --permission-mode auto) is first on PATH; `dakort clis` must
+#            leave the app a copy that is new enough (its own update, or a
+#            current one installed beside it).
+#
+# Runs in the public repo on each release commit, where Actions is free;
+# in the private dev repo only by hand (Actions, Run workflow), since a
+# macOS minute counts as ten there. No sign-in: that needs a person.
+name: clis
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+jobs:
+  clis:
+    if: github.repository == 'dakort-app/dakort' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        case: [fresh, old]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: go build -o dakort-ci${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/dakort
+      - name: nothing installed yet
+        run: |
+          ./dakort-ci clis -check || true
+          if command -v claude || command -v codex; then echo "the runner already has a CLI; this case tests nothing"; exit 1; fi
+      - if: matrix.case == 'fresh'
+        run: ./dakort-ci clis -install both
+      - if: matrix.case == 'old'
+        name: an old claude first on PATH
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.0.28
+          claude --version
+          if ./dakort-ci clis -check; then echo "2.0.28 passed the check"; exit 1; fi
+      - if: matrix.case == 'old'
+        run: ./dakort-ci clis
+      - name: what the app would run
+        run: ./dakort-ci clis -check

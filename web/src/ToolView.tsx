@@ -1,9 +1,9 @@
 import { createContext, Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { FileIcon, Icon } from './icons'
+import { FileIcon, FoldWorkIcon, Icon } from './icons'
 import { assetURL } from './api'
 import type { Part } from './rows'
 import type { Block } from './types'
-import { editChange, summary, toolHead } from './tools'
+import { editChange, latestStep, summary, toolHead } from './tools'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 
 // Tool calls in the conversation. Each is one line (a verb in words, the
@@ -137,6 +137,36 @@ export function ToolRun({ parts, render, working }: { parts: Part[]; render: (p:
         )}
         {parts.slice(cut).map((p, i) => render(p, cut + i))}
       </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+// WorkFold is a reply's working on one line over its answer (the "Fold
+// the work" setting): while the turn runs the line names the latest
+// thing done, so it reads as one command line whose words change; once
+// done, only how many steps it took. While it works it has the chevron and
+// the pulsing dot, then the setting's icon alone (rows keep their marks).
+// Closed until tapped, open the working as it went. Left as tapped.
+export function WorkFold({ parts, working, children }: { parts: Part[]; working: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const n = parts.filter((p) => p.kind === 'tool').length
+  const said = working || !n ? latestStep(parts) : `${n} ${n === 1 ? 'step' : 'steps'}`
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className={'work-fold' + (open ? ' open' : '') + (working ? ' work-live' : '')}>
+      <CollapsibleTrigger asChild>
+        <button type="button" className="tool-line work-line">
+          {/* While it works, the chevron and the rows' pulsing dot. Done,
+              the setting's icon alone takes their place. */}
+          {working && <Chevron />}
+          <span className="tool-mark work-mark">{working ? <span className="dot run" /> : <FoldWorkIcon />}</span>
+          {/* Keyed by its words, so each new step comes in, not swaps. */}
+          <span key={said} className="work-label">
+            {said}
+          </span>
+          {working && n > 0 && <span className="work-count">{`${n} ${n === 1 ? 'step' : 'steps'}`}</span>}
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="tool-run-body work-body">{children}</CollapsibleContent>
     </Collapsible>
   )
 }

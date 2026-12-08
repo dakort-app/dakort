@@ -27,7 +27,15 @@ import { segItem, segList } from '@/lib/seg'
 // the session exists, compaction when idle), each a label with a short
 // caption under it. Ultracode is not offered here (review of 2026-11-24).
 
-export type Choice = { model: string; effort: string; ultracode: boolean; chrome: boolean }
+// Codex's web_search modes as the menu names them, with what each does.
+const searchModes: [string, string, string][] = [
+  ['cached', 'Cached', 'An index'],
+  ['live', 'Live', 'Pages now'],
+  ['disabled', 'Off', 'No search'],
+]
+const searchLabel = (m: string) => searchModes.find(([k]) => k === m)?.[1] ?? 'Default'
+
+export type Choice = { model: string; effort: string; ultracode: boolean; chrome: boolean; webSearch: string }
 
 // The Claude list comes from the CLI's own answer (GET /api/config); this
 // one stands in until it arrives, and when the CLI cannot be asked.
@@ -200,6 +208,36 @@ export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact, 
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        {/* Codex's web search, a menu as effort's: Codex's default is its
+            cached index; live fetches pages now; off takes the tool away. */}
+        {isCodex && (
+          <div className="picker-row static setting-row px-2 pointer-coarse:px-3">
+            <RowText label="Web search" caption="Look things up online" />
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="effort-select h-7 min-w-24 justify-between gap-1 px-2.5 font-normal" data-item aria-label={'Web search: ' + searchLabel(v.webSearch)}>
+                  {searchLabel(v.webSearch)}
+                  <ChevronDownIcon sm />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="effort-menu min-w-36">
+                <DropdownMenuRadioGroup value={v.webSearch || 'default'} onValueChange={(w) => set({ ...v, webSearch: w === 'default' ? '' : w })}>
+                  <DropdownMenuRadioItem value="default">
+                    Default
+                    <span className="ml-auto pl-3 text-xs text-muted-foreground">Cached</span>
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuSeparator />
+                  {searchModes.map(([m, label, hint]) => (
+                    <DropdownMenuRadioItem key={m} value={m}>
+                      {label}
+                      <span className="ml-auto pl-3 text-xs text-muted-foreground">{hint}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
         {/* Ultracode is not offered; a session that has it on keeps a
             switch to turn it off. */}
         {!isCodex && v.ultracode && <MenuSwitch label="Ultracode" caption="On for this session" on onToggle={() => set({ ...v, ultracode: false })} />}
@@ -232,9 +270,9 @@ export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact, 
     const shown = !onSwitch || p === page
     const pick = (id: string) => {
       if (mine) return onChange({ ...value, model: id })
-      onSwitch?.(p, { model: id, effort: '', ultracode: false, chrome: false })
+      onSwitch?.(p, { model: id, effort: '', ultracode: false, chrome: false, webSearch: '' })
     }
-    const v: Choice = mine ? value : { model: '', effort: '', ultracode: false, chrome: false }
+    const v: Choice = mine ? value : { model: '', effort: '', ultracode: false, chrome: false, webSearch: '' }
     const set = (c: Choice) => (mine ? onChange(c) : onSwitch?.(p, c))
     // The session's own model is always a row, listed by the CLI or not.
     const all = mine && value.model && !lists[p].some((m) => m.id === value.model) ? [...lists[p], { id: value.model, label: labelOf(p, value.model), desc: '' }] : lists[p]

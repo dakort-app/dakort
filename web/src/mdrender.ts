@@ -17,6 +17,13 @@ export type RenderOptions = {
 
 function make() {
   const md = new MarkdownIt({ html: false, linkify: true, highlight: (code, info) => highlightCode(code, info) })
+  // markdown-it drops file: links as unsafe; here they are caught and
+  // opened in the app (data-abs), so they are allowed. The rest of its
+  // rule stays: no javascript:, vbscript:, or data: except images.
+  md.validateLink = (url) => {
+    const u = url.trim().toLowerCase()
+    return !/^(vbscript|javascript|data):/.test(u) || /^data:image\/(gif|png|jpeg|webp);/.test(u)
+  }
   const defaultLink = md.renderer.rules.link_open ?? ((t, i, o, _e, self) => self.renderToken(t, i, o))
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const t = tokens[idx]
@@ -25,6 +32,11 @@ function make() {
     if (isRelative(href) && opts?.resolve) {
       t.attrSet('href', opts.resolve(href, 'link'))
       t.attrSet('data-rel', href)
+    } else if (isLocalPath(href) && opts?.resolve) {
+      // A path on the computer (Codex links files as /Users/…/a.ts:12):
+      // the browser would ask the server for it and get a 404.
+      t.attrSet('href', '#')
+      t.attrSet('data-abs', href)
     } else {
       t.attrSet('target', '_blank')
       t.attrSet('rel', 'noopener noreferrer')
@@ -218,6 +230,35 @@ export function join(fromFile: string, href: string): string {
     else if (seg && seg !== '.') parts.push(decodeURIComponent(seg))
   }
   return parts.join('/')
+}
+
+// A file's place on the computer: /abs/path, file:///abs/path, C:\path.
+export function isLocalPath(href: string): boolean {
+  return (href.startsWith('/') && !href.startsWith('//')) || /^file:\/\//i.test(href) || /^[a-z]:[\\/]/i.test(href)
+}
+
+// splitLine takes a line number off a file link: a.ts:12, a.ts:12:4,
+// a.ts#L12, a.ts#L12-L20. The path comes back decoded.
+export function splitLine(href: string): { path: string; line?: number } {
+  let h = href.replace(/^file:\/\//i, '')
+  let line: number | undefined
+  const hash = h.match(/#L(\d+)(?:C\d+)?(?:-L?\d+)?$/i)
+  if (hash) {
+    line = +hash[1]
+    h = h.slice(0, hash.index)
+  }
+  h = h.replace(/[?#].*$/, '')
+  const colon = h.match(/:(\d+)(?::\d+)?$/)
+  if (colon && !line) {
+    line = +colon[1]
+    h = h.slice(0, colon.index)
+  }
+  try {
+    h = decodeURIComponent(h)
+  } catch {
+    /* a literal % stays */
+  }
+  return { path: h, line }
 }
 
 export function isRelative(href: string): boolean {

@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/dakort-app/dakort/internal/agent"
+	"github.com/dakort-app/dakort/internal/cliver"
 )
 
 type Options struct {
@@ -43,6 +44,9 @@ type Options struct {
 	// bypassPermissions, dontAsk) for an approval policy and sandbox
 	// pair; see Policy.
 	PermissionMode string
+	// WebSearch is Codex's web_search mode for the thread (disabled,
+	// cached or live); Codex's own default (cached) when empty.
+	WebSearch string
 
 	Env []string // added to the inherited environment
 
@@ -50,16 +54,14 @@ type Options struct {
 	CloseGrace time.Duration
 }
 
-// FindBinary looks for codex. The npm install puts a script on PATH that
-// starts node to start the real program; the program itself is used when
-// it can be found beside the script, so a kill reaches it and stdio has
-// one hop fewer. The desktop app's copy is the last resort.
+// FindBinary looks for codex: the newest of the copies on PATH and the
+// standalone installer's folder (which a service's PATH may lack). The
+// npm install puts a script on PATH that starts node to start the real
+// program; the program itself is used when it can be found beside the
+// script, so a kill reaches it and stdio has one hop fewer. The desktop
+// app's copy is the last resort.
 func FindBinary() (string, error) {
-	p, err := exec.LookPath("codex")
-	if err == nil {
-		if real := vendored(p); real != "" {
-			return real, nil
-		}
+	if p := cliver.Newest(Copies()); p != "" {
 		return p, nil
 	}
 	if runtime.GOOS == "windows" {
@@ -69,6 +71,42 @@ func FindBinary() (string, error) {
 		}
 	}
 	return "", errors.New("codex not found on PATH")
+}
+
+// Copies is every codex FindBinary chooses from, each the real program
+// where it can be found behind npm's script.
+func Copies() []string {
+	var out []string
+	add := func(p string) {
+		if real := vendored(p); real != "" {
+			p = real
+		}
+		for _, q := range out {
+			if q == p {
+				return
+			}
+		}
+		out = append(out, p)
+	}
+	for _, p := range cliver.OnPath("codex") {
+		add(p)
+	}
+	if p := filepath.Join(cliver.InstallDir("codex"), cliver.ExeName("codex")); cliver.Exists(p) {
+		add(p)
+	}
+	return out
+}
+
+// Launcher is the program `codex update` should run as for the codex
+// FindBinary chose: npm's script when the program came from behind one,
+// since only the script tells `codex update` that npm installed it.
+func Launcher(bin string) string {
+	for _, p := range cliver.OnPath("codex") {
+		if p == bin || vendored(p) == bin {
+			return p
+		}
+	}
+	return bin
 }
 
 func vendored(script string) string {
@@ -244,6 +282,9 @@ func (p *Process) open(ctx context.Context) error {
 	params := map[string]any{"cwd": p.opts.Cwd, "approvalPolicy": approval, "sandbox": sandbox, "approvalsReviewer": reviewer}
 	if p.opts.Model != "" {
 		params["model"] = p.opts.Model
+	}
+	if p.opts.WebSearch != "" {
+		params["config"] = map[string]any{"web_search": p.opts.WebSearch}
 	}
 	method := "thread/start"
 	if p.opts.Resume != "" {

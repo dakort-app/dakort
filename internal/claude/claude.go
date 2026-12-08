@@ -17,12 +17,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dakort-app/dakort/internal/agent"
+	"github.com/dakort-app/dakort/internal/cliver"
 )
 
 type Options struct {
@@ -55,25 +55,43 @@ type Options struct {
 	CloseGrace time.Duration
 }
 
-// FindBinary looks for claude on PATH, then in the native installer's
-// location (~/.local/bin).
+// FindBinary is the newest claude among those on PATH and the native
+// installer's (~/.local/bin, which a service's PATH may lack). A machine
+// can hold an old npm copy beside a new one; the old one fails on flags
+// the app passes.
 func FindBinary() (string, error) {
-	if p, err := exec.LookPath("claude"); err == nil {
-		return p, nil
+	copies := Copies()
+	if len(copies) == 0 {
+		return "", fmt.Errorf("claude not found on PATH or at %s", filepath.Join(cliver.InstallDir("claude"), cliver.ExeName("claude")))
 	}
-	home, err := os.UserHomeDir()
+	return cliver.Newest(copies), nil
+}
+
+// Copies is every claude on this machine that FindBinary chooses from.
+func Copies() []string {
+	copies := cliver.OnPath("claude")
+	if p := filepath.Join(cliver.InstallDir("claude"), cliver.ExeName("claude")); cliver.Exists(p) && !contains(copies, p) {
+		copies = append(copies, p)
+	}
+	return copies
+}
+
+func contains(list []string, p string) bool {
+	for _, q := range list {
+		if sameFile(q, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a)
 	if err != nil {
-		return "", err
+		return false
 	}
-	name := "claude"
-	if runtime.GOOS == "windows" {
-		name = "claude.exe"
-	}
-	p := filepath.Join(home, ".local", "bin", name)
-	if _, err := os.Stat(p); err != nil {
-		return "", fmt.Errorf("claude not found on PATH or at %s", p)
-	}
-	return p, nil
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
 }
 
 func (o Options) args() []string {

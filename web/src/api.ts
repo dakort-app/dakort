@@ -89,6 +89,24 @@ export const api = {
   // A one-time link at one of this computer's addresses, with its QR code
   // (SVG): opened once within 10 minutes it logs that device in.
   pair: (url: string) => postJSON<Pairing>('/api/devices/pair', { url }),
+  // The Trash panel (Trash.tsx): what the app's trash holds, and putting
+  // one back by the endpoint of its kind.
+  trash: () => getJSON<TrashEntry[]>('/api/trash'),
+  restore: (t: TrashEntry) =>
+    t.kind === 'session'
+      ? postJSON(`/api/trash/${t.name}/restore`, {})
+      : postJSON(t.kind === 'changes' ? '/api/git/restore' : '/api/files/restore', { trash: t.name }),
+}
+
+export type TrashEntry = {
+  name: string
+  kind: 'session' | 'file' | 'folder' | 'changes'
+  title?: string
+  provider?: string
+  root?: string
+  paths?: string[]
+  deleted: string
+  expires: string
 }
 
 export type Pairing = { link: string; qr: string; expires: string }

@@ -21,6 +21,11 @@ builds:
     goarch: [amd64, arm64]
     ldflags:
       - -s -w -X main.version={{ .Tag }}
+    hooks:
+      # macOS builds get Dakort's release certificate, so every release is
+      # the same program to macOS and a privacy answer survives upgrades.
+      post:
+        - sh scripts/sign-macos.sh "{{ .Path }}" "{{ .Os }}"
 
 archives:
   - formats: [tar.gz]
@@ -48,7 +53,8 @@ release:
   prerelease: auto # v0.2.0-rc1 is marked a pre-release
 
 # A cask, as Homebrew now wants prebuilt binaries shipped (brews is
-# deprecated). Until the binary is signed, the quarantine mark macOS puts
+# deprecated). Until the binary has an Apple Developer ID signature (the
+# release certificate is our own, which Gatekeeper doesn't know), the quarantine mark macOS puts
 # on a download is taken off after install, as GoReleaser's docs advise;
 # otherwise Gatekeeper refuses to run it.
 homebrew_casks:
@@ -63,7 +69,7 @@ homebrew_casks:
     description: All your Claude Code and Codex projects in one light window, with the files beside the agent
     license: MIT
     binaries: [dakort]
-    # The binary is not signed, so macOS would refuse a quarantined copy.
+    # No Developer ID signature, so macOS would refuse a quarantined copy.
     # The steps block is Homebrew's declarative DSL (run, remove), not
     # Ruby: the first public install (2026-11-10, a Mac) failed with
     # "undefined method 'system_command'" from the old form.

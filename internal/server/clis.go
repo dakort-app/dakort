@@ -8,13 +8,15 @@ import (
 	"time"
 
 	"github.com/dakort-app/dakort/internal/claude"
+	"github.com/dakort-app/dakort/internal/cliver"
 	"github.com/dakort-app/dakort/internal/codex"
 )
 
-// The app never installs Claude or Codex for the person: it says what is
-// missing and how to get it (GET /api/config, clis), and a CLI installed
-// while the app runs is found on the next ask, so following the hint
-// needs no restart.
+// The server never installs Claude or Codex (dakort setup does, in a
+// terminal, when asked): it says what is missing and how to get it (GET
+// /api/config, clis), and a CLI installed while the app runs is found on
+// the next ask, so following the hint needs no restart. A CLI too old for
+// the app it updates (cliupdate.go).
 
 // lookAgain is how often a missing CLI is looked for again.
 const lookAgain = 10 * time.Second
@@ -31,43 +33,80 @@ func newCLIPaths(claudeBin, codexBin string) *cliPaths {
 		findClaude: claude.FindBinary, findCodex: codex.FindBinary}
 }
 
-func look(path *string, at *time.Time, find func() (string, error)) string {
-	if *path == "" && find != nil && time.Since(*at) >= lookAgain {
+// get is a CLI's program, looked for again while missing (every
+// lookAgain). The look runs outside the lock: it can run --version on
+// each copy, and a send must not wait behind it.
+func (c *cliPaths) get(name string) string {
+	c.mu.Lock()
+	path, at, find := &c.claude, &c.claudeLook, c.findClaude
+	if name == "codex" {
+		path, at, find = &c.codex, &c.codexLook, c.findCodex
+	}
+	p := *path
+	due := p == "" && find != nil && time.Since(*at) >= lookAgain
+	if due {
 		*at = time.Now()
-		*path, _ = find()
+	}
+	c.mu.Unlock()
+	if !due {
+		return p
+	}
+	found, _ := find()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if *path == "" {
+		*path = found
 	}
 	return *path
 }
 
-// forgetIfGone looks for a CLI again when its program is gone (an npm
-// update can move the one inside its folder).
-func (c *cliPaths) forgetIfGone(name string) {
+// forget looks for a CLI again, after an update: an npm update can move
+// the program inside its folder, and the newest copy may now be another
+// one. A path the server was started with (-claude, a test's fake) is
+// kept.
+func (c *cliPaths) forget(name string) {
+	c.mu.Lock()
+	path, at, find := &c.claude, &c.claudeLook, c.findClaude
+	if name == "codex" {
+		path, at, find = &c.codex, &c.codexLook, c.findCodex
+	}
+	c.mu.Unlock()
+	if find == nil {
+		return
+	}
+	p, err := find()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	path, at := &c.claude, &c.claudeLook
-	if name == "codex" {
-		path, at = &c.codex, &c.codexLook
-	}
-	if filepath.IsAbs(*path) {
+	if err == nil {
+		*path = p
+	} else if filepath.IsAbs(*path) {
 		if _, err := os.Stat(*path); err != nil {
 			*path, *at = "", time.Time{}
 		}
 	}
 }
 
-// Claude is claude's program, empty when not installed.
-func (c *cliPaths) Claude() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return look(&c.claude, &c.claudeLook, c.findClaude)
+// tooOld is the version of the CLI the app would run when it is older
+// than the app needs, empty otherwise.
+func (c *cliPaths) tooOld(name string) string {
+	bin := c.Claude()
+	if name == "codex" {
+		bin = c.Codex()
+	}
+	if bin == "" {
+		return ""
+	}
+	if v := cliver.Version(bin); cliver.TooOld(name, v) {
+		return v
+	}
+	return ""
 }
 
+// Claude is claude's program, empty when not installed.
+func (c *cliPaths) Claude() string { return c.get("claude") }
+
 // Codex is codex's program, empty when not installed.
-func (c *cliPaths) Codex() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return look(&c.codex, &c.codexLook, c.findCodex)
-}
+func (c *cliPaths) Codex() string { return c.get("codex") }
 
 // cliStatus is one CLI as the UI shows it: whether it is here, and, if
 // not, the command that installs it on this OS. Signing in is the CLI's
@@ -102,16 +141,8 @@ func (c *cliPaths) status() []cliStatus {
 // installHint is the official install command (Anthropic's native
 // installer; OpenAI's npm package, which needs Node), empty when found.
 func installHint(name, path string) string {
-	switch {
-	case path != "":
+	if path != "" {
 		return ""
-	case name == "codex" && runtime.GOOS == "windows":
-		return `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"`
-	case name == "codex":
-		return "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
-	case runtime.GOOS == "windows":
-		return "irm https://claude.ai/install.ps1 | iex"
-	default:
-		return "curl -fsSL https://claude.ai/install.sh | bash"
 	}
+	return cliver.InstallCommand(name)
 }

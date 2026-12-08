@@ -18,7 +18,7 @@ import (
 
 // Deleting a file from the explorer moves it into the app's trash, beside
 // deleted sessions, so a mis-tap is undone with one more tap; emptyTrash
-// removes entries older than trashKeep. Files only, never a folder, never
+// removes entries older than trashKeep. Files and folders, never
 // anything inside .git or a credentials file, never through a link out of
 // the folder.
 //
@@ -72,9 +72,9 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rt.Close()
-	// Through the root: a link on the way that leads out is refused. The
-	// file itself must be a plain file (a link would be moved, not what
-	// it points at, which is fine, but a folder is not deleted here).
+	// Through the root: a link on the way that leads out is refused. A
+	// link itself is moved, not what it points at. A folder goes whole,
+	// by a rename only (never copied across drives).
 	fi, err := rt.Lstat(p)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -84,8 +84,8 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !fi.Mode().IsRegular() {
-		fail(nil, badPath("only files are deleted here, not folders"))
+	if !fi.Mode().IsRegular() && !fi.IsDir() && fi.Mode()&fs.ModeSymlink == 0 {
+		fail(nil, badPath("only files and folders are deleted here"))
 		return
 	}
 	var rnd [8]byte
@@ -101,7 +101,11 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 		fail(nil, err)
 		return
 	}
-	if err := moveFile(filepath.Join(root, p), filepath.Join(dir, trashedFile)); err != nil {
+	move := moveFile
+	if fi.IsDir() {
+		move = os.Rename
+	}
+	if err := move(filepath.Join(root, p), filepath.Join(dir, trashedFile)); err != nil {
 		os.Remove(filepath.Join(dir, "meta.json"))
 		os.Remove(dir) // empty again; Remove refuses otherwise
 		fail(nil, &httpError{status: 409, msg: "could not delete it (is it open in another program?)"})
@@ -159,7 +163,11 @@ func (s *Server) restoreFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := moveFile(filepath.Join(dir, trashedFile), filepath.Join(root, p)); err != nil {
+	back := moveFile
+	if fi, err := os.Lstat(filepath.Join(dir, trashedFile)); err == nil && fi.IsDir() {
+		back = os.Rename
+	}
+	if err := back(filepath.Join(dir, trashedFile), filepath.Join(root, p)); err != nil {
 		fail(nil, &httpError{status: 500, msg: "could not restore it"})
 		return
 	}

@@ -1,0 +1,119 @@
+# The install the README gives, on a clean Mac, from the published tap:
+#
+#   brew install dakort-app/tap/dakort && dakort setup
+#
+# then checks what a stranger would meet: the cask's postflight ran, the
+# binary is not quarantined (it is not signed, so Gatekeeper would refuse
+# it), the launchd agent is loaded, the server answers, the login link
+# setup prints logs in, and setup -uninstall takes the agent away.
+#
+# Runs in the public repo when a release is published (the tap is updated
+# by then); in the private dev repo only by hand, since a macOS minute
+# counts as ten there. No browser is checked: setup opens one with
+# `open`, which nobody looks at on a runner.
+name: install
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  brew:
+    if: github.repository == 'dakort-app/dakort' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - name: nothing installed yet
+        run: |
+          sw_vers; uname -m
+          if command -v dakort; then echo "dakort is already on this runner"; exit 1; fi
+          if launchctl print "gui/$(id -u)/app.dakort" >/dev/null 2>&1; then echo "the agent is already loaded"; exit 1; fi
+
+      - name: brew install dakort-app/tap/dakort
+        run: brew install --verbose dakort-app/tap/dakort 2>&1 | grep -vE '^(curl|  % Total|[ 0-9.kM%-]+$)' | tail -n 40
+
+      - name: what brew installed
+        run: |
+          brew info --cask dakort-app/tap/dakort
+          ls -l "$(command -v dakort)"
+          ls -l "$(brew --prefix)/Caskroom/dakort/"*/
+
+      - name: not quarantined, and Gatekeeper's view of it
+        run: |
+          bin=$(ls "$(brew --prefix)/Caskroom/dakort/"*/dakort)
+          spctl --status || true
+          codesign -dv "$bin" 2>&1 || true
+          spctl -a -vv -t execute "$bin" 2>&1 || true
+          echo "xattrs:"; xattr -l "$bin"
+          if xattr -p com.apple.quarantine "$bin" 2>/dev/null; then
+            echo "the binary is still quarantined: the cask's postflight did not take the mark off"
+            exit 1
+          fi
+          # Whether brew quarantined the download at all, and what macOS
+          # does to a quarantined copy run from a shell, so the check
+          # above is known to matter (20 s alarm in case a dialog waits).
+          dl=$(brew --cache --cask dakort-app/tap/dakort)
+          echo "download: $dl"; xattr -l "$dl" || true
+          cp "$bin" q-dakort
+          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Homebrew Cask;" q-dakort
+          spctl -a -vv -t execute q-dakort 2>&1 || true
+          perl -e 'alarm 20; exec @ARGV' ./q-dakort -version; echo "quarantined copy exit: $?"
+
+      - name: dakort -version
+        run: dakort -version
+
+      - name: dakort setup
+        run: |
+          dakort setup 2>&1 | tee setup.txt
+          test "${PIPESTATUS[0]}" = 0
+
+      - name: the agent is loaded and the server answers
+        run: |
+          launchctl print "gui/$(id -u)/app.dakort" | grep -E 'state|pid|program' | head
+          plutil -lint ~/Library/LaunchAgents/app.dakort.plist
+          ls -l ~/Library/Application\ Support/dakort/bin/
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/login)
+          echo "GET /login: $code"; test "$code" = 200
+
+      - name: the login link setup printed logs in
+        run: |
+          link=$(grep -oE 'http://127\.0\.0\.1:3002/login\?token=[^ ]+' setup.txt | head -1)
+          test -n "$link" || { echo "setup printed no login link"; exit 1; }
+          curl -s -o /dev/null -D headers.txt -c jar.txt "$link"
+          sed -n 1p headers.txt
+          grep -i '^set-cookie: dakort_token=' headers.txt | sed 's/=[^;]*/=…/'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b jar.txt http://127.0.0.1:3002/api/config)
+          echo "GET /api/config with the cookie: $code"; test "$code" = 200
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/api/config)
+          echo "GET /api/config without: $code"; test "$code" = 401
+
+      - name: dakort setup again (the update path), and the server comes back
+        run: |
+          pid() { launchctl print "gui/$(id -u)/app.dakort" | awk '$1=="pid"{print $3; exit}'; }
+          before=$(pid); echo "pid before: $before"
+          dakort setup -no-browser
+          for i in $(seq 1 40); do
+            sleep 1
+            now=$(pid || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/login || true)
+            if [ -n "$now" ] && [ "$now" != "$before" ] && [ "$code" = 200 ]; then echo "pid $now answering after ${i}s"; exit 0; fi
+          done
+          echo "the server did not come back (pid $now, /login $code)"; exit 1
+
+      - name: dakort setup -uninstall
+        run: |
+          dakort setup -uninstall
+          if launchctl print "gui/$(id -u)/app.dakort" >/dev/null 2>&1; then echo "the agent is still loaded"; exit 1; fi
+          test ! -e ~/Library/LaunchAgents/app.dakort.plist
+          sleep 2
+          if curl -s -o /dev/null http://127.0.0.1:3002/login; then echo "the server still answers"; exit 1; fi
+
+      - name: server log
+        if: always()
+        run: tail -n 60 ~/Library/Application\ Support/dakort/logs/server.log || true

@@ -1,4 +1,5 @@
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useLastProvider } from './Composer'
 import { Explorer } from './Explorer'
 import { ActivityBar, type SideView } from './ActivityBar'
@@ -7,6 +8,7 @@ import { useGit } from './git'
 import { FileView, fileKey, unsaved, type Jump, type Opener } from './FileView'
 import { ActivityDot, Brand, DrawerFoot, FolderList, failed, useOtherActivity } from './FolderBar'
 import { Devices } from './Devices'
+import { Trash } from './Trash'
 import { ErrorMark } from './ToolView'
 import { StreamBanner, StreamDot } from './Home'
 import { keepInView, menuKeys } from './PopMenu'
@@ -73,6 +75,7 @@ export function Workspace({ folder }: { folder: string }) {
   // Other devices, opened from the sidebar; on a phone the drawer closes
   // first, so the sheet is not stacked over it.
   const [devices, setDevices] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
   const isWide = useWide()
   const newProvider = useLastProvider()
   // On a phone the explorer is a drawer and starts closed. On a laptop,
@@ -213,7 +216,9 @@ export function Workspace({ folder }: { folder: string }) {
   // At least room for the PROJECTS header's short row (the label, a dot,
   // More, + and hide; FolderBar's useNarrow folds the rest away): at 160
   // + and hide were cut off. A width saved narrower comes back at that.
-  const clamp = (w: number) => Math.max(240, Math.min(w, window.innerWidth * 0.6))
+  // Whole pixels: a fractional width put every tab after it between two
+  // screen pixels, and the edges of the one in use blurred.
+  const clamp = (w: number) => Math.round(Math.max(240, Math.min(w, window.innerWidth * 0.6)))
   const [paneW, setPaneW] = useState(() => clamp(explorerWidth()))
   const resize = (w: number) => {
     setPaneW(clamp(w))
@@ -287,13 +292,20 @@ export function Workspace({ folder }: { folder: string }) {
     if (!tabs.right) return update({ ...tabs, right: { ids: [id], active: id }, focus: 'right' })
     openFile(path, undefined, f === 0 ? 1 : 0)
   }
+  // A file or folder renamed in the tree: its open tabs take the new path.
+  const moved = (from: string, to: string) => {
+    const re = (id: string) => (id === FILE + from || id.startsWith(FILE + from + '/') ? FILE + to + id.slice(FILE.length + from.length) : id)
+    const mv = (p: Pane): Pane => ({ ids: p.ids.map(re), active: re(p.active) })
+    if (![...tabs.ids, ...(tabs.right?.ids ?? [])].some((id) => re(id) !== id)) return
+    update({ ...tabs, ...mv(tabs), ...(tabs.right && { right: mv(tabs.right) }) })
+  }
   // A file a reply links to (Transcript) opens as a tab of this project.
   const openRef = useRef(openFile)
   openRef.current = openFile
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent<{ folder: string; path: string }>).detail
-      if (sameFolder(d.folder, folder)) openRef.current(d.path)
+      const d = (e as CustomEvent<{ folder: string; path: string; line?: number }>).detail
+      if (sameFolder(d.folder, folder)) openRef.current(d.path, d.line ? { line: d.line } : undefined)
     }
     window.addEventListener('dakort:open-file', on)
     return () => window.removeEventListener('dakort:open-file', on)
@@ -366,26 +378,40 @@ export function Workspace({ folder }: { folder: string }) {
   const [named, setNamed] = useState<{ id: string; title: string } | null>(null)
   const [renameError, setRenameError] = useState('')
   const press = useRef(0)
-  // Dragging a tab moves it, with a mouse (at any window width): the tab
-  // follows the mouse, and on the release it takes the slot its middle is
-  // in, wherever the mouse is then (past the last tab too). On a laptop it
-  // can also go to the other pane (let go over it), or, with one pane,
-  // open to the side (let go over the right half of the content). Plain
-  // pointer events: the browser's own drag and drop never delivered the
-  // drop here.
-  const [drag, setDrag] = useState<{ id: string; dx: number } | null>(null)
+  // Dragging a tab moves it, with a mouse (at any window width), as
+  // Obsidian does: the tabs stay put, a chip with the tab's icon and title
+  // follows the pointer, and a bar in the gap the pointer is nearest shows
+  // where it lands (past the last tab too). On a laptop it can also go to
+  // the other pane (let go over it), or, with one pane, open to the side
+  // (let go over the right half of the content). Plain pointer events: the
+  // browser's own drag and drop never delivered the drop here.
+  const [drag, setDrag] = useState<{ x: number; y: number; title: string; icon: string } | null>(null)
   const [dropHint, setDropHint] = useState<'side' | PaneNo | null>(null)
+  // The bar in the gap where a dragged tab would land (left, in its
+  // strip's scrolled content), only where letting go would move it.
+  const [dropBar, setDropBar] = useState<{ pane: PaneNo; left: number } | null>(null)
   const dragTab = (e: PointerEvent, id: string, from: PaneNo) => {
     if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('button')) return
     const x0 = e.clientX
-    const strip = (e.currentTarget as HTMLElement).closest('.tabs')
-    // the middles of the tabs as they stand
+    const el = e.currentTarget as HTMLElement
+    const strip = el.closest('.tabs')
+    const title = el.querySelector('.ellipsis')?.textContent ?? ''
+    const icon = el.querySelector('.agent-icon, .file-icon')?.outerHTML ?? ''
+    // the middles and edges of the tabs as they stand
     const middles = (nav: Element | null | undefined) =>
-      [...(nav?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].map((el) => {
-        const r = el.getBoundingClientRect()
-        return { id: el.dataset.tab!, mid: r.left + r.width / 2 }
+      [...(nav?.querySelectorAll<HTMLElement>('[data-tab]') ?? [])].map((t) => {
+        const r = t.getBoundingClientRect()
+        return { id: t.dataset.tab!, mid: r.left + r.width / 2, left: r.left, right: r.right }
       })
     const mids = middles(strip)
+    const me = mids.findIndex((m) => m.id === id)
+    // The gap before tab k of a strip (after the last when k is past it).
+    const barAt = (nav: Element | null, all: { left: number; right: number }[], k: number, p: PaneNo) => {
+      if (!nav) return null
+      const box = nav.getBoundingClientRect()
+      const x = k < all.length ? all[k].left : (all[k - 1]?.right ?? box.left)
+      return { pane: p, left: x - box.left + nav.scrollLeft }
+    }
     const shownIds = view(from).ids
     // Where a drop at (x, y) would go, besides this strip.
     const target = (x: number, y: number): 'side' | PaneNo | null => {
@@ -402,19 +428,36 @@ export function Workspace({ folder }: { folder: string }) {
     }
     let moved = false
     let hint: 'side' | PaneNo | null = null
+    let bar: { pane: PaneNo; left: number } | null = null
     const move = (ev: globalThis.PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - x0) < 6) return
-      if (!moved) document.documentElement.classList.add('tab-dragging') // no text selection on the way
+      if (!moved) {
+        document.documentElement.classList.add('tab-dragging') // no text selection or hover on the way
+        // the press focused the tab, which would show its ×
+        if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+      }
       moved = true
-      setDrag({ id, dx: ev.clientX - x0 })
+      setDrag({ x: ev.clientX, y: ev.clientY, title, icon })
       const h = target(ev.clientX, ev.clientY)
       if (h !== hint) setDropHint((hint = h))
+      let b: typeof bar = null
+      if (h === 0 || h === 1) {
+        const nav = document.querySelector(`[data-pane="${h}"] .tabs`)
+        const there = middles(nav)
+        b = barAt(nav, there, there.filter((m) => m.mid < ev.clientX).length, h)
+      } else if (h === null && strip) {
+        // no bar at the tab's own place, either side: letting go there moves nothing
+        const k = mids.filter((m) => m.mid < ev.clientX).length
+        if (k !== me && k !== me + 1) b = barAt(strip, mids, k, from)
+      }
+      if (b?.pane !== bar?.pane || b?.left !== bar?.left) setDropBar((bar = b))
     }
     const up = (ev: globalThis.PointerEvent) => {
       removeEventListener('pointermove', move)
       removeEventListener('pointerup', up)
       setDrag(null)
       setDropHint(null)
+      setDropBar(null)
       if (!moved) return
       document.documentElement.classList.remove('tab-dragging')
       getSelection()?.removeAllRanges()
@@ -424,9 +467,8 @@ export function Workspace({ folder }: { folder: string }) {
         const there = middles(document.querySelector(`[data-pane="${h}"] .tabs`))
         return update(moveTab(tabs, id, h, there.filter((m) => m.mid < ev.clientX).length))
       }
-      const mid = mids.find((m) => m.id === id)!.mid + ev.clientX - x0
-      const ids = mids.filter((m) => m.id !== id && m.mid < mid).map((m) => m.id)
-      ids.push(id, ...mids.filter((m) => m.id !== id && m.mid >= mid).map((m) => m.id))
+      const ids = mids.filter((m) => m.id !== id && m.mid < ev.clientX).map((m) => m.id)
+      ids.push(id, ...mids.filter((m) => m.id !== id && m.mid >= ev.clientX).map((m) => m.id))
       if (ids.join() === shownIds.join()) return
       if (splitOn) update(withPane(tabs, from, { ids, active: pane(tabs, from).active }, from))
       else update({ ids, active: view(0).active, ...(tabs.ratio !== undefined ? { ratio: tabs.ratio } : {}) })
@@ -604,9 +646,8 @@ export function Workspace({ folder }: { folder: string }) {
               return (
               <div
                 key={id}
-                className={'tab' + (id === v.active ? ' active' : '') + (drag?.id === id ? ' dragging' : '')}
+                className={'tab' + (id === v.active ? ' active' : '')}
                 data-state={st?.state}
-                style={drag?.id === id ? { transform: `translateX(${drag.dx}px)` } : undefined}
                 onClick={() => select(id)}
                 // A touch screen has no hover: a long press opens the menu,
                 // which shows the whole title, rather than a tip.
@@ -684,6 +725,7 @@ export function Workspace({ folder }: { folder: string }) {
               </div>
               )
             })}
+            {dropBar?.pane === p && <span className="tab-drop" style={{ left: dropBar.left }} aria-hidden="true" />}
           </TabStrip>
           {!splitOn && v.ids.length > 1 && (
             <button
@@ -750,6 +792,13 @@ export function Workspace({ folder }: { folder: string }) {
             <div className="center faint">{loaded ? 'No session open. Pick one from the history.' : 'Loading…'}</div>
           )}
           {dropHint === 'side' && p === 0 && <div className="drop-side">Open to the side</div>}
+          {drag && p === 0 && createPortal(
+            <div className="tab-chip" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
+              <span className="tab-chip-icon" dangerouslySetInnerHTML={{ __html: drag.icon }} />
+              <span className="ellipsis">{drag.title}</span>
+            </div>,
+            document.body,
+          )}
         </main>
       </section>
     )
@@ -767,6 +816,7 @@ export function Workspace({ folder }: { folder: string }) {
             terminal={termShown}
             onTerminal={() => setTermShown(!termShown)}
             onDevices={() => setDevices(true)}
+            onTrash={() => setTrashOpen(true)}
           />
         )}
         {files && (
@@ -808,7 +858,7 @@ export function Workspace({ folder }: { folder: string }) {
             {changes ? (
               <Changes root={folder} onOpen={openBeside} active={activeFile} />
             ) : (
-              <Explorer key={folder} root={folder} onOpen={(path) => openFile(path)} active={activeFile} byName={byName} collapse={collapse} />
+              <Explorer key={folder} root={folder} onOpen={(path) => openFile(path)} onOpenBeside={openBeside} onMoved={moved} active={activeFile} byName={byName} collapse={collapse} />
             )}
             {!isWide && (
               <DrawerFoot
@@ -819,6 +869,10 @@ export function Workspace({ folder }: { folder: string }) {
                 onTerminal={() => {
                   setFiles(false)
                   setPhoneTerm(true)
+                }}
+                onTrash={() => {
+                  setFiles(false)
+                  setTrashOpen(true)
                 }}
               />
             )}
@@ -930,16 +984,17 @@ export function Workspace({ folder }: { folder: string }) {
                                 : ''}
                     </div>
                   </div>
-                  <Button
- variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground"
+                  <button
+                    type="button"
+                    className="row-x"
                     aria-label="Close tab"
                     onClick={(e) => {
                       e.stopPropagation()
                       closeTab(id)
                     }}
                   >
-                    <CloseIcon />
-                  </Button>
+                    <CloseIcon sm />
+                  </button>
                 </li>
               ))}
               <li
@@ -965,7 +1020,7 @@ export function Workspace({ folder }: { folder: string }) {
           <div
             className={sheetPanel({ popover: !!historyAt && isWide, className: 'history' })}
             role="dialog"
-            aria-label={'Sessions in ' + baseName(folder)}
+            aria-label="Recent sessions"
             ref={(el) => (keepInView(el), scrolledEdge(el))}
             style={
               historyAt && isWide
@@ -977,7 +1032,7 @@ export function Workspace({ folder }: { folder: string }) {
             onClick={(e) => e.stopPropagation()}
           >
             <header className="bar">
-              <b className="ellipsis">Sessions in {baseName(folder)}</b>
+              <b className="ellipsis">Recent sessions</b>
               <span className="grow" />
               <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" onClick={() => setHistory(null)} aria-label="Close">
                 <CloseIcon />
@@ -1008,11 +1063,13 @@ export function Workspace({ folder }: { folder: string }) {
                       <span className="state">{tabDot(s.id)}</span>
                       <AgentIcon provider={providerOf(s.id, s.provider)} />
                       <div className="item-main">
-                        <div className="item-title ellipsis" dir="auto">{s.title || 'Untitled session'}</div>
-                        <div className="faint small ellipsis">
-                          {when(s.updated, day)}
-                          {s.heldBy ? ` · open in another Claude (pid ${s.heldBy})` : ''}
+                        {/* The title and its time on one line, as Open project's
+                            rows; a second line only for a session held elsewhere. */}
+                        <div className="item-line">
+                          <span className="item-title ellipsis" dir="auto">{s.title || 'Untitled session'}</span>
+                          <span className="faint small age">{when(s.updated, day)}</span>
                         </div>
+                        {s.heldBy ? <div className="faint small ellipsis">Open in another Claude (pid {s.heldBy})</div> : null}
                         {confirm === s.id && (
                           <div className="row-buttons left" onClick={(e) => e.stopPropagation()}>
                             <span className="small">Delete this session?</span>
@@ -1046,8 +1103,9 @@ export function Workspace({ folder }: { folder: string }) {
                         )}
                       </div>
                       {confirm !== s.id && !live.turns[s.id] && (
-                        <Button
- variant="ghost" size="icon-sm" className="row-delete self-center text-muted-foreground hover:text-foreground"
+                        <button
+                          type="button"
+                          className="row-x row-delete self-center"
                           data-trash={s.id}
                           title="Delete session"
                           aria-label="Delete session"
@@ -1056,8 +1114,8 @@ export function Workspace({ folder }: { folder: string }) {
                             setConfirm(s.id)
                           }}
                         >
-                          <TrashIcon />
-                        </Button>
+                          <TrashIcon sm />
+                        </button>
                       )}
                     </li>
                   ))}
@@ -1166,6 +1224,7 @@ export function Workspace({ folder }: { folder: string }) {
           )
         })()}
       {devices && <Devices onClose={() => setDevices(false)} />}
+      {trashOpen && <Trash onClose={() => setTrashOpen(false)} />}
       {renameError && (
         <div className={toastClass} role="alert">
           <span className="toast-msg" title={renameError}>
@@ -1309,16 +1368,35 @@ function TabStrip({ ids, active, onPick, children }: { ids: string; active: stri
     } else if (t.offsetLeft < el.scrollLeft) el.scrollLeft = t.offsetLeft
     else if (t.offsetLeft + t.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = t.offsetLeft + t.offsetWidth - el.clientWidth
   }
+  // A tab is as wide as its title, which is rarely a whole number of
+  // pixels: every tab after it then sits between two screen pixels and the
+  // edges of the one in use blur. Each tab is rounded up to a whole pixel
+  // (with a mouse: on a phone the tab in use fills the row).
+  const wholePx = () => {
+    const el = strip.current
+    if (!el || !matchMedia('(pointer: fine)').matches) return
+    const tabs = [...el.querySelectorAll<HTMLElement>('[data-tab]')]
+    for (const t of tabs) t.style.minWidth = ''
+    const w = tabs.map((t) => t.getBoundingClientRect().width)
+    tabs.forEach((t, i) => {
+      if (w[i] % 1) t.style.minWidth = Math.ceil(w[i]) + 'px'
+    })
+  }
   useLayoutEffect(() => {
+    wholePx()
     fit()
     reveal()
     measure()
   }, [ids, active])
   useEffect(() => {
+    document.fonts.ready.then(wholePx) // titles are measured again in the real font
+  }, [])
+  useEffect(() => {
     const el = strip.current
     if (!el) return
     const ro = new ResizeObserver(() => {
       const still = placed.current < 0 || Math.abs(el.scrollLeft - placed.current) < 2
+      wholePx()
       fit()
       if (still) reveal() // titles arrive and widen their tabs
       measure()
@@ -1328,7 +1406,10 @@ function TabStrip({ ids, active, onPick, children }: { ids: string; active: stri
     // A title that changes, or the text size, inside a tab whose box stays
     // the same (a lone phone tab fills the row): its fade is decided anew.
     for (const t of el.querySelectorAll('.tab .ellipsis')) ro.observe(t)
-    const mo = new MutationObserver(measure)
+    const mo = new MutationObserver(() => {
+      wholePx() // a new title, or the rename field
+      measure()
+    })
     mo.observe(el, { subtree: true, characterData: true, childList: true })
     return () => {
       ro.disconnect()

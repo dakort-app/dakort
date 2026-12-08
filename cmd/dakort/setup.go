@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dakort-app/dakort/internal/claude"
+	"github.com/dakort-app/dakort/internal/cliver"
 	"github.com/dakort-app/dakort/internal/codex"
 	"github.com/dakort-app/dakort/internal/server"
 )
@@ -47,6 +48,8 @@ type setupOpts struct {
 	httpsPort  int
 	uninstall  bool
 	autoUpdate bool   // the service installs newer releases by itself (the default)
+	skipCLIs   bool   // leave Claude and Codex as they are (clisetup.go)
+	install    string // the answer to "install which?" ahead: claude, codex, both, none
 	home       string // the install folder: bin, logs, the service's files
 	data       string // the server's -data, when not the user's config folder
 	name       string // the task, agent or unit name
@@ -72,6 +75,8 @@ func setupMain(args []string) {
 	fs.IntVar(&o.httpsPort, "https-port", 443, "the HTTPS port for -https")
 	fs.BoolVar(&o.uninstall, "uninstall", false, "stop and remove the service; the files, token and sessions stay")
 	fs.BoolVar(&o.autoUpdate, "auto-update", true, "the service installs newer releases by itself, once nothing runs; -auto-update=false leaves that to you (dakort update)")
+	fs.StringVar(&o.install, "install", "", "when neither Claude Code nor Codex is here, install claude, codex, both or none without asking")
+	fs.BoolVar(&o.skipCLIs, "skip-clis", false, "do not install or update Claude and Codex (setup otherwise offers to install one when neither is here, and updates one older than Dakort needs)")
 	fs.StringVar(&o.home, "home", "", "the install folder (default: the user's app folder)")
 	fs.StringVar(&o.data, "data", "", "the server's data folder (default: the user's config folder)")
 	fs.StringVar(&o.name, "name", "", "the service's name (default: "+defaultServiceName+")")
@@ -97,7 +102,7 @@ func setupMain(args []string) {
 	}
 }
 
-func setup(o setupOpts) error {
+func setup(o setupOpts) (err error) {
 	consoleReady()
 	if o.home == "" {
 		d, err := installDir()
@@ -114,11 +119,22 @@ func setup(o setupOpts) error {
 		if err := svc.remove(); err != nil {
 			return err
 		}
+		dropShortcut(o)
 		fmt.Printf("%s removed; the files under %s, the token and the sessions stay\n", o.name, o.home)
 		return nil
 	}
 	if o.step {
 		return svc.install()
+	}
+
+	if !o.skipCLIs {
+		e := realCLIEnv()
+		choose, err := parseInstall(o.install)
+		if err != nil {
+			return err
+		}
+		e.choose = choose
+		prepareCLIs(e) // before the service, which takes this PATH
 	}
 
 	for _, d := range []string{svc.bin(), svc.logs()} {
@@ -154,6 +170,11 @@ func setup(o setupOpts) error {
 		}
 		staged = true
 	}
+	defer func() { // said last, after the report; not for a failed setup
+		if err == nil {
+			addShortcut(o, svc)
+		}
+	}()
 
 	base := fmt.Sprintf("http://127.0.0.1:%d", o.port)
 	up := answering(base)
@@ -212,15 +233,16 @@ func setup(o setupOpts) error {
 // report says where the server is and what it found, after a cold install.
 func report(o setupOpts, svc service, base, token string) {
 	fmt.Printf("dakort %s runs as %s on %s (log: %s)\n", version, o.name, base, svc.log())
-	if p, err := claude.FindBinary(); err == nil {
-		fmt.Println("claude:", p)
-	} else {
-		fmt.Println("claude: not found; install it from https://claude.com/claude-code and sign in, then run dakort setup again")
+	cl, clErr := claude.FindBinary()
+	cx, cxErr := codex.FindBinary()
+	if clErr == nil {
+		fmt.Printf("claude: %s (%s)\n", cl, cliver.Version(cl))
 	}
-	if p, err := codex.FindBinary(); err == nil {
-		fmt.Println("codex:", p)
-	} else {
-		fmt.Println("codex: not found (optional); install it from https://github.com/openai/codex, run codex once and sign in with ChatGPT, then run dakort setup again")
+	if cxErr == nil {
+		fmt.Printf("codex: %s (%s)\n", cx, cliver.Version(cx))
+	}
+	if clErr != nil && cxErr != nil {
+		fmt.Printf("Neither Claude Code nor Codex is here. Install one in %s, then run dakort setup again:\n  Claude Code: %s\n  Codex: %s\n", shellWord(), cliver.InstallCommand("claude"), cliver.InstallCommand("codex"))
 	}
 
 	login := fmt.Sprintf("%s/login?token=%s", base, token)

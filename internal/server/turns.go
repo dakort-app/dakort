@@ -15,6 +15,7 @@ import (
 
 	"github.com/dakort-app/dakort/internal/agent"
 	"github.com/dakort-app/dakort/internal/claude"
+	"github.com/dakort-app/dakort/internal/cliver"
 	"github.com/dakort-app/dakort/internal/codex"
 	"github.com/dakort-app/dakort/internal/index"
 	"github.com/dakort-app/dakort/internal/procs"
@@ -85,6 +86,7 @@ type sendRequest struct {
 	PermissionMode string `json:"permissionMode"`
 	Ultracode      *bool  `json:"ultracode"` // nil keeps what the session had
 	Chrome         *bool  `json:"chrome"`    // Claude in Chrome's tools; nil keeps what the session had
+	WebSearch      string `json:"webSearch"` // Codex's web search: disabled, cached or live; "default" clears
 	// Force sends even though another process holds the session. Both
 	// then append to the transcript as separate branches (see NOTES).
 	Force bool `json:"force"`
@@ -106,6 +108,7 @@ type sendReply struct {
 
 type sessionSettings struct {
 	model, effort, permissionMode string
+	webSearch                     string // Codex's web_search mode; Codex's default when empty
 	ultracode                     bool
 	chrome                        bool // off by default: the 18 tools cost context on every turn
 	noIdleCompact                 bool // idle compaction is on unless switched off
@@ -147,9 +150,10 @@ type turn struct {
 type runner struct {
 	hub          *hub
 	idx          *index.Index
-	clis         *cliPaths     // claude and codex; a send names what to install when missing
-	slots        chan struct{} // caps concurrent CLI processes
-	onEnd        func()        // a turn ended: refresh the index
+	clis         *cliPaths             // claude and codex; a send names what to install when missing
+	slots        chan struct{}         // caps concurrent CLI processes
+	onEnd        func()                // a turn ended: refresh the index
+	onTooOld     func(cli string) bool // a send found the CLI too old: update it, true when started (cliupdate.go)
 	mu           sync.Mutex
 	turns        map[string]*turn // by session id
 	prompts      map[string]promptRecord
@@ -235,6 +239,18 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 	case provider != "claude" && provider != "codex":
 		return sendReply{}, &httpError{status: 400, msg: "unknown provider " + provider}
 	}
+	// A CLI older than the app needs fails on the flags it is given, with
+	// words only a programmer reads. Update it now and say so.
+	if v := r.clis.tooOld(provider); v != "" {
+		name := map[string]string{"claude": "Claude Code", "codex": "Codex"}[provider]
+		msg := fmt.Sprintf("%s %s on this machine is too old for Dakort (it needs %s or later). ", name, v, cliver.Min[provider])
+		if r.onTooOld != nil && r.onTooOld(provider) {
+			msg += "Dakort is updating it now: send again in a minute."
+		} else {
+			msg += "To update it, run dakort setup in " + shellName() + "."
+		}
+		return sendReply{}, &httpError{status: 500, msg: msg}
+	}
 
 	t, reply, reuse, err := r.reserve(session, req)
 	if err != nil || t == nil {
@@ -250,7 +266,7 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 	var proc process
 	ran := st.model // the --model passed, for the log
 	if provider == "codex" {
-		co := codex.Options{Bin: codexBin, Cwd: cwd, Model: st.model, Effort: st.effort, PermissionMode: st.permissionMode}
+		co := codex.Options{Bin: codexBin, Cwd: cwd, Model: st.model, Effort: st.effort, PermissionMode: st.permissionMode, WebSearch: st.webSearch}
 		if resume {
 			co.Resume = session
 		}
@@ -508,6 +524,9 @@ func (r *runner) settings(session string, req sendRequest) sessionSettings {
 	pick(&st.model, req.Model)
 	pick(&st.effort, req.Effort)
 	pick(&st.permissionMode, req.PermissionMode)
+	if webSearchMode(req.WebSearch) {
+		pick(&st.webSearch, req.WebSearch)
+	}
 	if req.Ultracode != nil {
 		st.ultracode = *req.Ultracode
 	}
@@ -529,6 +548,7 @@ type savedSettings struct {
 	PermissionMode string `json:"permissionMode,omitempty"`
 	Ultracode      bool   `json:"ultracode,omitempty"`
 	Chrome         bool   `json:"chrome,omitempty"`
+	WebSearch      string `json:"webSearch,omitempty"`
 	NoIdleCompact  bool   `json:"noIdleCompact,omitempty"`
 }
 
@@ -549,7 +569,7 @@ func (r *runner) loadSettings(file string) {
 		return
 	}
 	for id, s := range saved {
-		r.setting[id] = sessionSettings{model: s.Model, effort: s.Effort, permissionMode: s.PermissionMode, ultracode: s.Ultracode, chrome: s.Chrome, noIdleCompact: s.NoIdleCompact}
+		r.setting[id] = sessionSettings{model: s.Model, effort: s.Effort, permissionMode: s.PermissionMode, ultracode: s.Ultracode, chrome: s.Chrome, webSearch: s.WebSearch, noIdleCompact: s.NoIdleCompact}
 	}
 }
 
@@ -562,7 +582,7 @@ func (r *runner) saveSettings() {
 	out := make(map[string]savedSettings, len(r.setting))
 	for id, s := range r.setting {
 		if s != (sessionSettings{}) {
-			out[id] = savedSettings{Model: s.model, Effort: s.effort, PermissionMode: s.permissionMode, Ultracode: s.ultracode, Chrome: s.chrome, NoIdleCompact: s.noIdleCompact}
+			out[id] = savedSettings{Model: s.model, Effort: s.effort, PermissionMode: s.permissionMode, Ultracode: s.ultracode, Chrome: s.chrome, WebSearch: s.webSearch, NoIdleCompact: s.noIdleCompact}
 		}
 	}
 	data, _ := json.MarshalIndent(out, "", " ")

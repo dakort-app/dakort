@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { codeLangs, isRelative, join, loadLangs, loadMath, mathReady, render } from './mdrender'
+import { codeLangs, isLocalPath, isRelative, join, loadLangs, loadMath, mathReady, render, splitLine } from './mdrender'
 
 const resolve = (href: string, kind: 'image' | 'link') => (kind === 'image' ? '/raw?p=' + href : '#')
 
@@ -119,5 +119,33 @@ describe('source lines', () => {
     expect(html).toContain('<code data-line="9">')
     expect(html).toContain('<blockquote data-line="13" dir="auto">')
     expect(html).not.toMatch(/<p data-line="6"[ >]/) // a tight item's paragraph renders nothing
+  })
+})
+
+describe('links to files on the computer', () => {
+  const resolve = (h: string, kind: 'image' | 'link') => (kind === 'link' ? '#' : h)
+  it('marks an absolute path, never sends the browser to it', () => {
+    const html = render('[a.ts:12](/Users/me/proj/src/a.ts:12)', { resolve })
+    expect(html).toContain('data-abs="/Users/me/proj/src/a.ts:12"')
+    expect(html).toContain('href="#"')
+    expect(html).not.toContain('target="_blank"')
+  })
+  it('keeps a file: link, still drops a script one', () => {
+    expect(render('[n](file:///p/n.md)', { resolve })).toContain('data-abs="file:///p/n.md"')
+    expect(render('[x](javascript:alert(1))', { resolve })).not.toContain('href="javascript')
+  })
+  it('knows a path from a web address', () => {
+    expect(isLocalPath('/Users/me/a.ts')).toBe(true)
+    expect(isLocalPath('file:///Users/me/a.ts')).toBe(true)
+    expect(isLocalPath('C:\\proj\\a.ts')).toBe(true)
+    expect(isLocalPath('//cdn.example.com/x.js')).toBe(false)
+    expect(isLocalPath('https://example.com/a')).toBe(false)
+  })
+  it('takes the line off, in every spelling', () => {
+    expect(splitLine('/p/a.ts:12')).toEqual({ path: '/p/a.ts', line: 12 })
+    expect(splitLine('/p/a.ts:12:4')).toEqual({ path: '/p/a.ts', line: 12 })
+    expect(splitLine('/p/a.ts#L7-L9')).toEqual({ path: '/p/a.ts', line: 7 })
+    expect(splitLine('file:///p/my%20file.md')).toEqual({ path: '/p/my file.md', line: undefined })
+    expect(splitLine('src/b.go')).toEqual({ path: 'src/b.go', line: undefined })
   })
 })

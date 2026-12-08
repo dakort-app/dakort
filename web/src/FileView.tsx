@@ -3,7 +3,7 @@ import { AuthError, getJSON, HTTPError, postJSON } from './api'
 import { Markdown } from './Markdown'
 import { DiffView } from './DiffView'
 import { diffTaken, markOf, useDiffAsk, useGit, type DiffSide } from './git'
-import { isRelative, join } from './mdrender'
+import { isRelative, join, splitLine } from './mdrender'
 import { DiffIcon, DownloadIcon, EditIcon, FindIcon, OpenIcon, PictureIcon, PreviewIcon, RevertIcon, SourceIcon, TableIcon } from './viewicons'
 import { ToolMenu, type MenuTool } from './ToolMenu'
 import { Problem } from './OpenFolder'
@@ -75,7 +75,7 @@ function showLine(box: HTMLElement, line: number, shift = 0) {
 // while on screen and reloads when either changes (Claude edits files
 // from this app, the terminal, or VS Code alike). PDFs watch themselves.
 
-export const fileURL = (kind: 'list' | 'raw' | 'stat' | 'open' | 'archive' | 'save' | 'delete', root: string, path: string) =>
+export const fileURL = (kind: 'list' | 'raw' | 'stat' | 'open' | 'archive' | 'save' | 'delete' | 'rename' | 'create' | 'reveal', root: string, path: string) =>
   `/api/files/${kind}?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
 
 // The command key as the tips name it: ⌘ on a Mac, Ctrl elsewhere.
@@ -136,6 +136,16 @@ export function Crumb({ path, dirty }: { path: string; dirty?: boolean }) {
         const end = el.lastElementChild?.getBoundingClientRect().right ?? 0
         if (level === '2' || end <= el.getBoundingClientRect().right + 0.25) break
       }
+      // The whole path as a tip only when some of it is hidden: shown in
+      // full it said the same thing twice.
+      const nameCut = (el.lastElementChild?.getBoundingClientRect().right ?? 0) > el.getBoundingClientRect().right + 0.25
+      if (el.dataset.tight || nameCut) {
+        el.dataset.tip = path
+        el.dataset.tipTap = ''
+      } else {
+        delete el.dataset.tip
+        delete el.dataset.tipTap
+      }
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -143,7 +153,7 @@ export function Crumb({ path, dirty }: { path: string; dirty?: boolean }) {
     return () => ro.disconnect()
   }, [path, dirty])
   return (
-    <span className="crumb" ref={box} data-tip={path} data-tip-tap="">
+    <span className="crumb" ref={box}>
       {parts.length > 0 && <span className="crumb-dir crumb-up">{parts.join('/') + '/'}</span>}
       {parent !== undefined && <span className={'crumb-dir crumb-parent' + (parts.length ? ' deep' : '')}>{parent + '/'}</span>}
       <span className="crumb-name">{name}</span>
@@ -177,8 +187,8 @@ export function DownloadButton({ root, path, className }: { root: string; path: 
 // like; elsewhere an HTML file opens in a sandboxed tab with no scripts.
 // Never inside the app.
 let local: Promise<boolean> | null = null
-const isLocal = () => (local ??= getJSON<{ local: boolean }>('/api/here').then((r) => r.local, () => false))
-function useLocal() {
+export const isLocal = () => (local ??= getJSON<{ local: boolean }>('/api/here').then((r) => r.local, () => false))
+export function useLocal() {
   const [here, setHere] = useState<boolean | null>(null)
   useEffect(() => {
     isLocal().then(setHere)
@@ -656,9 +666,16 @@ export function FileView({ root, path, onOpen, jump, active = true, agentBusy = 
         }}
         onClick={(e) => {
           // Links to other files open as tabs.
-          const a = (e.target as HTMLElement).closest('a[data-rel]') as HTMLAnchorElement | null
+          const a = (e.target as HTMLElement).closest('a[data-rel], a[data-abs]') as HTMLAnchorElement | null
           if (!a) return
           e.preventDefault()
+          if (a.dataset.abs) {
+            // A path on the computer: opens when it is in this project.
+            const { path: p, line } = splitLine(a.dataset.abs)
+            const top = root.replace(/[\\/]+$/, '') + '/'
+            if (p.startsWith(top)) onOpen(p.slice(top.length), line ? { line } : undefined)
+            return
+          }
           const rel = a.dataset.rel!
           if (isRelative(rel)) onOpen(join(path, rel))
         }}

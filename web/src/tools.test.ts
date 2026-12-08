@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Part } from './rows'
-import { editChange, lineDiff, readableError, segments, summary, toolHead } from './tools'
+import { editChange, lineDiff, readableError, latestStep, segments, splitWork, summary, toolHead } from './tools'
 import type { Block } from './types'
 
 const use = (name: string, input: object): Block => ({ type: 'tool_use', name, input })
@@ -69,6 +69,9 @@ describe('runs of tool calls', () => {
     ]
     expect(summary(parts)).toMatchObject({ steps: 4, files: 1, add: 3, del: 2, failed: 1, running: 1, label: 'Read 1 file · edited 1 file · ran 1 command' })
     expect(summary([tool(use('Glob', {})), tool(use('Mystery', {}))]).label).toBe('Ran 1 search · 1 other step')
+    // A fold's working with no calls in it (thinking alone) blanked the page.
+    expect(summary([]).label).toBe('')
+    expect(summary([tool(use('Mystery', {}))]).label).toBe('1 other step')
   })
 })
 
@@ -81,5 +84,24 @@ describe('an API error in words', () => {
   it('leaves plain words alone', () => {
     expect(readableError('Failed to authenticate: run claude')).toEqual({ text: 'Failed to authenticate: run claude' })
     expect(readableError('a {broken')).toEqual({ text: 'a {broken' })
+  })
+})
+
+describe('splitWork and latestStep', () => {
+  const text = (t: string): Part => ({ kind: 'text', text: t })
+  it('keeps the text after the last call as the answer', () => {
+    const parts = [text('Let me look.'), tool(use('Read', { file_path: '/a/b.ts' }), ok('')), text('**Done.** It works.')]
+    const { work, answer } = splitWork(parts)
+    expect(work).toHaveLength(2)
+    expect(answer).toEqual([parts[2]])
+  })
+  it('is all answer with no calls', () => {
+    const parts = [text('hi')]
+    expect(splitWork(parts)).toEqual({ work: [], answer: parts })
+  })
+  it('names the latest step: a call, else the last line of a note', () => {
+    expect(latestStep([text('x'), tool(use('Read', { file_path: '/a/b.ts' }), ok(''))])).toBe('Read b.ts')
+    expect(latestStep([tool(use('Read', { file_path: '/a/b.ts' }), ok('')), text('Checking the **tests** in `web/`.\n\n- [the file](x.ts) next')])).toBe('the file next')
+    expect(latestStep([])).toBe('Working')
   })
 })

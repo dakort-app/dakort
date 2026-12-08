@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dakort-app/dakort/internal/codex"
 )
 
 // The CLIs update themselves when they start in a terminal, not when the
@@ -73,9 +75,13 @@ func (c CLIUpdateConfig) withDefaults() CLIUpdateConfig {
 // folder directly, but only the launcher tells `codex update` that npm
 // installed it. The desktop app's own copy is the app's to update.
 func codexUpdater() string {
-	p, err := exec.LookPath("codex")
-	if err != nil || strings.Contains(strings.ToLower(filepath.ToSlash(p)), "/openai/codex/bin/") {
+	bin, err := codex.FindBinary()
+	if err != nil {
 		return ""
+	}
+	p := codex.Launcher(bin)
+	if s := strings.ToLower(filepath.ToSlash(p)); strings.Contains(s, "/openai/codex/bin/") && !strings.Contains(s, "/programs/openai/codex/bin/") {
+		return "" // the desktop app's; the standalone installer's is under Programs
 	}
 	return p
 }
@@ -126,7 +132,11 @@ func (u *cliUpdates) all() map[string]*cliUpdate {
 // purpose. The Settings menu's Update is a click, so it runs regardless.
 func (s *Server) cliUpdateLoop(c CLIUpdateConfig) {
 	defer s.done.Done()
-	wait := time.NewTimer(c.First)
+	first := c.First
+	if s.cliTooOld("claude") != "" || s.cliTooOld("codex") != "" {
+		first = 0 // every turn would fail on it: no waiting a day, or five minutes
+	}
+	wait := time.NewTimer(first)
 	defer wait.Stop()
 	for {
 		select {
@@ -138,10 +148,12 @@ func (s *Server) cliUpdateLoop(c CLIUpdateConfig) {
 			wait.Reset(c.Retry)
 			continue
 		}
-		if !updatesTurnedOff(os.Getenv, readClaudeSettings().Env) {
+		// A CLI too old for the app is updated even when its own updates
+		// are off: kept as it is, it cannot run a turn here.
+		if !updatesTurnedOff(os.Getenv, readClaudeSettings().Env) || s.cliTooOld("claude") != "" {
 			s.updateCLI("claude")
 		}
-		if !codexUpdatesOff() {
+		if !codexUpdatesOff() || s.cliTooOld("codex") != "" {
 			s.updateCLI("codex")
 		}
 		wait.Reset(c.Every)
@@ -247,8 +259,9 @@ func (s *Server) updateCLI(name string) *cliUpdate {
 	}
 	s.cliUpd.last[name] = u
 	s.cliUpd.mu.Unlock()
+	// Look again either way: the newest copy may now be another one.
+	s.runner.clis.forget(name)
 	if u.State == "updated" {
-		s.runner.clis.forgetIfGone(name)
 		if name == "claude" {
 			// A new version may bring new models: the next ask starts the CLI.
 			s.claude.mu.Lock()
@@ -257,6 +270,13 @@ func (s *Server) updateCLI(name string) *cliUpdate {
 		}
 	}
 	return u
+}
+
+// cliTooOld is the version of the CLI the app would run, when that is
+// older than the app needs (cliver.Min); empty otherwise, or when the CLI
+// is not here.
+func (s *Server) cliTooOld(name string) string {
+	return s.runner.clis.tooOld(name)
 }
 
 func lastVersion(s string) string {

@@ -6,12 +6,14 @@ import { providerOf } from './local'
 import { copyText } from './clip'
 import { CheckIcon, CopyIcon, Icon } from './icons'
 import { Markdown } from './Markdown'
+import { splitLine } from './mdrender'
 import { PromptText } from './PromptText'
 import { latestTitle, titles } from './thinking'
 import { answer, group, landed, type Item, type Part, type TaskNews } from './rows'
-import { readableError, segments } from './tools'
+import { readableError, segments, splitWork } from './tools'
+import { useFoldWork } from './prefs'
 import { retryPrompt } from './Composer'
-import { Chevron, ErrorMark, Media, ProjectRoot, Thumb, ToolRow, ToolRun } from './ToolView'
+import { Chevron, ErrorMark, Media, ProjectRoot, Thumb, ToolRow, ToolRun, WorkFold } from './ToolView'
 import { dropPending, onCatchUp, onCollapse, setCacheLife, setContext, setLastReply, setReplyModel, setRowWindow, useStore, type Pending } from './store'
 import type { LiveBlock, Row } from './types'
 import { append, canReveal, collapse, fromTail, hasOlder, pinIndex, prepend, reveal, type Win } from './window'
@@ -31,17 +33,30 @@ const olderStep = 100
 const rowWait = 250
 const rowWaitTries = 40
 
+// The last window each session showed, so switching back to its tab
+// paints it at once while the fresh tail loads behind it (a remount
+// showed "Loading…" for a moment: a flash on every tab click).
+const lastWins = new Map<string, Win>()
+const remember = (id: string, w: Win) => {
+  lastWins.delete(id)
+  lastWins.set(id, w)
+  if (lastWins.size > 24) lastWins.delete(lastWins.keys().next().value!)
+}
+
 export function Transcript({ id }: { id: string }) {
   // The prompt-cache note is Claude's; Codex has no such clock.
   const listed = useStore((s) => s.sessions.find((x) => x.id === id)?.provider)
   const folder = useStore((s) => s.sessions.find((x) => x.id === id)?.folder) ?? ''
   const codex = providerOf(id, listed) === 'codex'
-  const [win, setWin] = useState<Win | null>(null)
+  const [win, setWin] = useState<Win | null>(() => lastWins.get(id) ?? null)
   const [err, setErr] = useState('')
   // Bumped by Retry on a transcript that failed to load.
   const [attempt, setAttempt] = useState(0)
   const winRef = useRef(win)
   winRef.current = win
+  useEffect(() => {
+    if (win) remember(id, win)
+  }, [id, win])
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const lastTop = useRef(0)
@@ -265,6 +280,15 @@ export function Transcript({ id }: { id: string }) {
     !turn && failedHere && !waitingPrompts.length && lastPrompt?.kind === 'prompt' && lastPrompt.text && !lastPrompt.media.length
       ? () => retryPrompt(id, lastPrompt.text)
       : undefined
+  // A turn that failed for want of a sign-in is sent again from the sign-in
+  // card: by itself once the card's sign-in finishes, or by its Send again
+  // (signed in some other way). The session's last row counts too, so a
+  // reload still has it.
+  const signInFailed = !turn && (!!ended?.result?.signIn || !!lastError?.signIn)
+  const sendAgain =
+    signInFailed && !waitingPrompts.length && lastPrompt?.kind === 'prompt' && lastPrompt.text && !lastPrompt.media.length
+      ? () => retryPrompt(id, lastPrompt.text)
+      : undefined
 
   // The context meter reads the last assistant row's size.
   const context = win ? lastContext(win.rows) : 0
@@ -336,6 +360,15 @@ export function Transcript({ id }: { id: string }) {
     if (stick.current && !touching.current) toEnd(el)
     else hold(el)
     mark(el)
+    fill(el)
+  }
+  // Older rows load on a scroll near the top, but rows that do not fill
+  // the box give nothing to scroll: a running turn folds its steps into
+  // one row, and "Loading older messages…" sat there until the turn ended.
+  // Load them now instead, after this render (older renders at once).
+  const fill = (el: HTMLElement) => {
+    const w = winRef.current
+    if (w && hasOlder(w) && !loadingOlder.current && el.scrollHeight <= el.clientHeight + 1) setTimeout(older)
   }
 
   useLayoutEffect(() => {
@@ -352,6 +385,7 @@ export function Transcript({ id }: { id: string }) {
       else if (same) el.scrollTop += same.getBoundingClientRect().bottom - a.bottom
       loadingOlder.current = false
       mark(el)
+      fill(el)
       return
     }
     settle()
@@ -404,11 +438,13 @@ export function Transcript({ id }: { id: string }) {
     // the view up (rule 1); a fling's scrolls keep counting as theirs.
     // "Right at" is 2 px: within 80 the first nudge up while a reply
     // printed still counted as the bottom, and the next chunk yanked the
-    // view back down.
+    // view back down. Any move up counts, however small: a slow trackpad
+    // scroll moves 1 or 2 px a scroll, so a 2 px step never turned
+    // following off and the next older-rows load snapped to the end.
     const mine = theirs()
     if (mine) input.current = theirMove.current = performance.now()
     if (el.scrollHeight - el.scrollTop - el.clientHeight <= 2) stick.current = true
-    else if (mine && el.scrollTop < lastTop.current - 2) stick.current = false
+    else if (mine && el.scrollTop < lastTop.current - 0.5) stick.current = false
     mark(el)
     // Load older rows only once scrolling has settled: changing scrollTop
     // during an iOS momentum fling gets overridden by the fling.
@@ -438,7 +474,7 @@ export function Transcript({ id }: { id: string }) {
         ))}
       </div>
     ) : (
-      <div className="transcript center faint">Loading…</div>
+      <div className="transcript center faint loading">Loading…</div>
     )
   return (
     <ProjectRoot.Provider value={folder}>
@@ -529,9 +565,9 @@ export function Transcript({ id }: { id: string }) {
             session's last row, which a reload still has. A failed turn whose
             error the transcript already shows says nothing more (its bare
             terminal_reason, "api_error", read as a second failure). */}
-        {!turn && (ended?.result?.signIn || lastError?.signIn) ? (
+        {signInFailed ? (
           <Suspense fallback={null}>
-            <SignIn cli={codex ? 'codex' : 'claude'} />
+            <SignIn cli={codex ? 'codex' : 'claude'} sendAgain={sendAgain} />
           </Suspense>
         ) : !turn && !lastError && ended?.result && !ended.result.ok && !ended.result.interrupted && (
           <ErrorNote text={ended.result.errors?.join('\n') || ended.result.text || ''} retry={tryAgain} />
@@ -892,13 +928,27 @@ function ErrorNote({ text, retry }: { text: string; retry?: () => void }) {
 // working: the turn is still in its last run of tool calls (no text after
 // it yet), which then shows its steps as they go (see ToolRun).
 function ReplyView({ parts, live, at, working }: { parts: Part[]; live: boolean; at: string; working?: boolean }) {
-  const segs = useMemo(() => segments(parts), [parts])
-  const part = (p: Part, i: number) => <PartView key={i} part={p} live={live} />
+  const fold = useFoldWork()
+  const split = useMemo(() => (fold ? splitWork(parts) : { work: [], answer: parts }), [fold, parts])
+  const steps = (list: Part[], from: number, last: boolean) => {
+    const segs = segments(list)
+    const part = (p: Part, i: number) => <PartView key={from + i} part={p} live={live} />
+    return segs.map((s, j) =>
+      s.kind === 'tools' ? <ToolRun key={from + s.at} parts={s.parts} render={(p, i) => part(p, i)} working={last && !!working && j === segs.length - 1} /> : part(s.part, s.at),
+    )
+  }
+  const { work, answer } = split
   return (
     <div className="reply">
-      {segs.map((s, j) =>
-        s.kind === 'tools' ? <ToolRun key={s.at} parts={s.parts} render={part} working={!!working && j === segs.length - 1} /> : part(s.part, s.at),
+      {/* Fold the work (settings): the working on one line, the answer under
+          it. The line works the whole turn: a note printing between calls
+          is no sign that the working is over. */}
+      {work.length > 0 && (
+        <WorkFold parts={work} working={live}>
+          {steps(work, 0, !answer.length)}
+        </WorkFold>
       )}
+      {steps(answer, work.length, true)}
       {/* Copy and the time once the turn has ended: while it runs, the
           working line is the only thing under the reply. */}
       {!live && <CopyReply parts={parts} at={at} />}
@@ -909,12 +959,29 @@ function ReplyView({ parts, live, at, working }: { parts: Part[]; live: boolean;
 // A relative link in a reply names a file in the project ("[the readme](README.md)"):
 // it opens in a tab (Workspace listens), where the browser went to a 404.
 const replyLinks = { resolve: (href: string, kind: 'image' | 'link') => (kind === 'link' ? '#' : href) }
+// A path on the computer inside the project opens the same way; one
+// outside it is copied, since the app can only open the project's files.
 function openLink(e: React.MouseEvent, folder: string) {
-  const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-rel]')
+  const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-rel], a[data-abs]')
   if (!a) return
   e.preventDefault()
-  const path = a.dataset.rel!.replace(/[#?].*$/, '').replace(/^\.\//, '')
-  if (path) window.dispatchEvent(new CustomEvent('dakort:open-file', { detail: { folder, path } }))
+  const open = (path: string, line?: number) => window.dispatchEvent(new CustomEvent('dakort:open-file', { detail: { folder, path, line } }))
+  if (a.dataset.rel) {
+    const { path, line } = splitLine(a.dataset.rel)
+    if (path) open(path.replace(/^\.\//, ''), line)
+    return
+  }
+  const { path, line } = splitLine(a.dataset.abs!)
+  const slash = (p: string) => p.replace(/\\/g, '/')
+  const top = slash(folder).replace(/\/+$/, '') + '/'
+  const p = slash(path)
+  const inside = /^[a-z]:/i.test(top) ? p.toLowerCase().startsWith(top.toLowerCase()) : p.startsWith(top)
+  if (inside && p.length > top.length) return open(p.slice(top.length), line)
+  copyText(path).then((ok) => {
+    a.title = ok ? 'Outside this project: the path is copied' : path
+    a.classList.add('copied')
+    window.setTimeout(() => a.classList.remove('copied'), 1500)
+  })
 }
 
 function PartView({ part, live }: { part: Part; live: boolean }) {

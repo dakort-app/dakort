@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -31,6 +32,28 @@ const (
 	changedDepth   = 3
 	changedEntries = 3000
 )
+
+// macOS asks the user before a program reads inside these (Desktop,
+// Documents, Downloads, Photos, Music, other apps' data, network and
+// removable drives), one dialog per folder. Listing the home folder must not
+// open five dialogs in a row, so their time is the folder's own; reading
+// inside waits until the user opens one, when the question makes sense.
+var askFirst = map[string]bool{
+	"Desktop": true, "Documents": true, "Downloads": true, "Pictures": true,
+	"Music": true, "Movies": true, "Library": true,
+}
+
+func asksFirst(dir string) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	parent := filepath.Dir(dir)
+	if parent == "/Volumes" || dir == "/Volumes" {
+		return true
+	}
+	home, err := os.UserHomeDir()
+	return err == nil && parent == home && askFirst[filepath.Base(dir)]
+}
 
 func newestChange(dir string) time.Time {
 	var newest time.Time
@@ -58,6 +81,9 @@ func newestChange(dir string) time.Time {
 	}
 	if fi, err := os.Stat(dir); err == nil {
 		newest = fi.ModTime()
+	}
+	if asksFirst(dir) {
+		return newest
 	}
 	walk(dir, 1)
 	return newest

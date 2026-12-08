@@ -251,6 +251,39 @@ func TestBrowseChanged(t *testing.T) {
 	}
 }
 
+// On macOS, listing the home folder must not read inside Documents and the
+// other folders the system guards with a dialog each: their time is their
+// own, not the newest file inside.
+func TestBrowseHomeAsksNothing(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	f := setup(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	old := time.Now().Add(-48 * time.Hour)
+	recent := time.Now().Add(-1 * time.Hour)
+	for _, d := range []string{"Documents", "code"} {
+		inner := filepath.Join(home, d, "notes.txt")
+		os.MkdirAll(filepath.Dir(inner), 0o755)
+		os.WriteFile(inner, nil, 0o644)
+		os.Chtimes(inner, recent, recent)
+		os.Chtimes(filepath.Dir(inner), old, old)
+	}
+
+	var v struct{ Changed map[string]time.Time }
+	resp, body := fetch(t, f.srv.URL+"/api/browse?path="+url.QueryEscape(home), token)
+	if resp.StatusCode != 200 || json.Unmarshal(body, &v) != nil {
+		t.Fatalf("browse: %d %s", resp.StatusCode, body)
+	}
+	if v.Changed["Documents"].Sub(old).Abs() > time.Second {
+		t.Errorf("Documents changed %v, want its own time %v (nothing read inside)", v.Changed["Documents"], old)
+	}
+	if v.Changed["code"].Sub(recent).Abs() > time.Second {
+		t.Errorf("code changed %v, want %v (the file inside)", v.Changed["code"], recent)
+	}
+}
+
 // Pings are data events the browser can see, without an id, so its
 // replay cursor does not move.
 func TestPing(t *testing.T) {

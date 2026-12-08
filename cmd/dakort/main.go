@@ -38,15 +38,22 @@ var version = "dev"
 const oldName = "mini-ade-go"
 
 func main() {
-	// Subcommands: `dakort setup` (setup.go), `dakort update` (update.go).
+	// Subcommands: `dakort setup` (setup.go), `dakort update` (update.go),
+	// `dakort clis` (clisetup.go), `dakort open` (shortcut.go).
 	// No subcommand runs the server.
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "open":
+			openMain(os.Args[2:])
+			return
 		case "setup":
 			setupMain(os.Args[2:])
 			return
 		case "update":
 			updateMain(os.Args[2:])
+			return
+		case "clis":
+			clisMain(os.Args[2:])
 			return
 		}
 	}
@@ -67,6 +74,7 @@ func main() {
 	// would write the same files and the checks would open and close
 	// folders on the real home screen.
 	data := flag.String("data", "", "folder for the token, folder list, settings, trash and assets; the user's config and cache folders when empty")
+	uiDir := flag.String("ui-dir", "", "serve the web UI from this folder instead of the built-in one, and reload open pages when it changes (a UI-only change goes live without a restart)")
 	logPath := flag.String("log", "", "append the log to this file, rolled over at 5 MB (the macOS and Linux services; the Windows task's wrapper redirects instead)")
 	flag.Parse()
 	if *showVersion {
@@ -99,6 +107,9 @@ func main() {
 		}
 	}
 	exposed := splitAddrs(*expose)
+	if *service {
+		serviceShortcut(addrs[0], *data)
+	}
 
 	cfg, err := os.UserConfigDir()
 	if err != nil {
@@ -144,6 +155,7 @@ func main() {
 		CLIUpdate:  server.CLIUpdateConfig{On: *autoUpdate && *service},
 		WarmModels: true,
 		Version:    version,
+		UIDir:      *uiDir,
 		Devices:    devices(port, exposed),
 		Restart: func() {
 			s.Close()

@@ -121,8 +121,8 @@
   --t-input: 16px;   /* Radii: one family, stepping with the object's size (pass 4, SPEC.md):
      a control, the surface that holds controls, the card around them. */
   --r-xs: 2px; /* a highlight, a caret */
-  --r-sm: 4px; /* inline code, tags, a row's small button */
-  --r-md: 6px; /* every control: buttons, chips, rows, tabs, inputs */
+  --r-sm: 4px; /* inline code, tags */
+  --r-md: 6px; /* every control: buttons, chips, rows, tabs, inputs, and a highlight inside one (a menu row, a tab's or row's ×), so it matches its box */
   --r-lg: 8px; /* menus, popovers, code blocks, tables */
   --r-xl: 12px; /* the composer, the prompt bubble, sheets and dialogs */
   --r-full: 999px;
@@ -276,7 +276,7 @@
 /* Not a row whose own button is the one pressed (a tab's ×, a row's
    delete): the finger or the pointer is on the button, not on the row.
    With a mouse this comes on top of the hover's grey. */
-:is(button, a[href], [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='option'], [role='tab'], .tab, .item, .tree-row, .folder-row):not(:disabled):not([data-slot]):not(.tab-count):not(.send):not(.btn):not(.tab:not(.active)):not(.tree-row):not(.attachment .tab-x):not(:has(:is(button, a[href], [role='button']):active)):active {
+:is(button, a[href], [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='option'], [role='tab'], .tab, .item, .tree-row, .folder-row):not(:disabled):not([data-slot]):not(.tab-count):not(.send):not(.btn):not(.tab):not(.tree-row):not(.attachment .tab-x):not(:has(:is(button, a[href], [role='button']):active)):active {
   background-image: linear-gradient(var(--press), var(--press));
 }
 @media (hover: hover) {
@@ -410,12 +410,6 @@ textarea {
   flex-shrink: 0;
   font-size: var(--t-title);
 }
-/* With a mouse a sheet's head is a bar high, as the panels' heads. */
-@media (pointer: fine) {
-  .sheet > .bar {
-    min-height: var(--bar);
-  }
-}
 .bar b {
   font-weight: 500;
   letter-spacing: -0.2px;
@@ -448,7 +442,7 @@ textarea {
    breathing slowly, never a turning ring: a spinner reads as stuck. */
 .dot.run {
   background-color: var(--run);
-  animation: pulse 2.4s ease-in-out infinite;
+  animation: breathe 1.8s ease-in-out infinite;
 }
 /* A call at work is a still grey dot that turns green or red as it ends:
    nothing moves, and green keeps meaning passed. */
@@ -538,9 +532,11 @@ textarea {
     transform: rotate(360deg);
   }
 }
-@keyframes pulse {
+/* Fades out all the way, so a working dot never reads as a still one.
+   Not named pulse: Tailwind ships its own pulse (to 50%), which won. */
+@keyframes breathe {
   50% {
-    opacity: 0.35;
+    opacity: 0;
   }
 }
 /* The connection lost: a slim line under the header, and the dot, a
@@ -737,6 +733,11 @@ textarea {
   border-bottom-color: var(--line);
 }
 
+/* A transcript's first load: blank for a moment, the word only if it
+   takes a while, so a quick load does not flash it. */
+.transcript.loading {
+  animation: fade-in var(--dur-2) var(--ease-out) 0.3s backwards;
+}
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -873,8 +874,9 @@ textarea {
     color: var(--text);
   }
 }
-/* Under the pointer an inactive tab shows a patch 4 px short of the
-   bar's floor, drawn behind its content (the tab isolates, so the patch
+/* Under the pointer an inactive tab shows a patch 2 px in from the
+   bar's top and floor and 4 px in from its sides (so it never meets the
+   tab beside it, the one in use included), drawn behind its content (the tab isolates, so the patch
    sits over the bar and under the title): the tab keeps its size, so its
    title and icon do not move. */
 .tab {
@@ -885,19 +887,15 @@ textarea {
     content: '';
     position: absolute;
     z-index: -1;
-    inset: var(--sp-half) 0; /* centred on the title and ×, the ×'s 24 px */
+    inset: var(--sp-half) var(--sp-1);
     border-radius: var(--r-md);
     background: var(--hover);
   }
   .tab:not(.active):hover .tab-x {
     background-color: var(--hover);
   }
-  /* Pressed, the patch itself darkens (the general press tint skips an
-     inactive tab: it showed as a strip under the patch). */
-  .tab:not(.active):not(:has(.tab-x:active)):active::before,
-  .tab:not(.active):not(:has(.tab-x:active)):active .tab-x {
-    background-image: linear-gradient(var(--press), var(--press));
-  }
+  /* No press tint on a tab with a mouse: it showed as a flash between
+     the press and the tab turning active (2026-12-06). */
 }
 /* On touch (no hover patch) a pressed inactive tab takes the press tint. */
 @media (hover: none) {
@@ -915,10 +913,13 @@ textarea {
 }
 /* Every tab keeps a 20 px slot for its × after the title (VS Code's
    tabs), shown on the active tab and under the pointer: the × never
-   covers the title, and a tab does not change width as it shows. */
+   covers the title, and a tab does not change width as it shows. Inside
+   the hover patch the × has 6 px on every side and the icon 8 px, so
+   every tab, in use or not, has the same 12 px before its icon and 10 px
+   after its ×. */
 @media (pointer: fine) {
   .tab {
-    padding-right: var(--sp-1);
+    padding-right: calc(var(--sp-2) + var(--sp-half));
   }
   .tab .tab-x {
     width: var(--sp-5);
@@ -928,24 +929,61 @@ textarea {
   .tab:not(.active):not(:hover):not(:focus-within) .tab-x {
     opacity: 0;
   }
+  /* On a tab not in use the × takes no patch of its own over the tab's
+     hover patch (Obsidian's): two tones, not three. Its glyph brightens. */
   .tab:not(.active) .tab-x:hover {
-    background-color: var(--line);
+    background-color: transparent;
+    color: var(--text);
   }
   .tab:has(.tab-rename) {
     max-width: min(20rem, 50vw);
+  }
+  /* The title takes the under-a-pixel each tab is rounded up by
+     (TabStrip), so the × stays 10 px from the end on every tab. */
+  .tab .ellipsis {
+    flex-grow: 1;
   }
 }
 .tab.active {
   background: var(--panel);
   color: var(--text);
 }
-/* The tab in use carries the accent along its top, as VS Code can, in
-   the focused pane only. */
+/* The tab in use, as Obsidian marks it (no accent): on the page's
+   colour, a faint edge up its sides and over its round top, and the
+   bar's bottom line curving up into it on both sides, so tab and page
+   read as one sheet. The edge is its ::before (the hover patch is only
+   on the others), the two curves its ::after (the divider before a tab
+   is hidden on the one in use anyway). */
+/* --flare: the radius of the two curves at its foot. The edge stops
+   where they start and the curves sit on its pixel column, so the line
+   bends without a step or a stub (both seen at 4x, 2026-12-06). */
 .tab.active {
-  box-shadow: inset 0 var(--sp-half) 0 var(--cobalt);
+  --flare: var(--r-lg);
 }
-.ws-body.split .editor-panel:not(.focused) .tab.active {
-  box-shadow: none;
+.tab.active::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 var(--flare);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.tabs-row .tab.tab.active::after {
+  --curve: transparent calc(var(--flare) - 1.25px), var(--line) calc(var(--flare) - 0.75px), var(--line) calc(var(--flare) - 0.25px), var(--panel) calc(var(--flare) + 0.25px);
+  content: '';
+  display: block;
+  position: absolute;
+  top: auto;
+  bottom: 0;
+  left: calc(1px - var(--flare));
+  right: calc(1px - var(--flare));
+  width: auto;
+  height: var(--flare);
+  background:
+    radial-gradient(circle at 0 0, var(--curve)) left bottom / var(--flare) var(--flare) no-repeat,
+    radial-gradient(circle at 100% 0, var(--curve)) right bottom / var(--flare) var(--flare) no-repeat;
+  pointer-events: none;
 }
 /* Finished unseen, the name is semibold at full strength (in the error
    colour when it failed), beside the dot in the ×'s slot. */
@@ -969,7 +1007,7 @@ textarea {
   color: var(--faint);
   width: var(--ctl-sm);
   height: var(--ctl-sm);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -1187,6 +1225,18 @@ html.tab-dragging * {
   user-select: none;
   -webkit-user-select: none;
 }
+/* While a tab is dragged nothing in the tab bars reacts to the pointer
+   passing over it: no hover patch, no × appearing, no tips, as in
+   Obsidian. (The drop target still finds its pane: the strip and pane
+   under the tabs take the pointer.) */
+html.tab-dragging .tabs-row :is(.tab, button) {
+  pointer-events: none;
+}
+/* The tab still held down keeps no press tint at its old place (the
+   shared press rule outranks a plain one, hence the !important). */
+html.tab-dragging .tabs-row .tab {
+  background-image: none !important;
+}
 
 /* Icons before tab titles and file names: file types in their own
    colours, the agents' marks in Claude's orange. */
@@ -1251,6 +1301,13 @@ html.tab-dragging * {
 @media (pointer: fine) {
   .tabs-row {
     padding-inline: var(--sp-2);
+    /* 1 px over the tabs: the bar's bottom line then meets the line
+       under the sidebar's header (36 px plus its 1 px border) instead of
+       sitting a pixel above it. */
+    padding-top: 1px;
+    /* And 1 px of the page's colour under the line, so what scrolls
+       under the bar is not cut flush against it. */
+    margin-bottom: 1px;
   }
 }
 
@@ -1321,6 +1378,36 @@ html.tab-dragging * {
     min-height: calc(3 * var(--row));
   }
 }
+/* The bar that sets how many projects show (FolderBar.tsx): the list's
+   bottom gap, on the line over Files, lit as the terminal's bar is while
+   under the pointer or dragged. Not on a phone: the drawer scrolls. */
+.folder-list:has(> .rows-splitter) {
+  padding-bottom: 0;
+}
+.rows-splitter {
+  height: var(--sp-2);
+  flex-shrink: 0;
+  cursor: row-resize;
+  touch-action: none;
+}
+@media (hover: hover) {
+  .rows-splitter:hover {
+    background: linear-gradient(var(--cobalt), var(--cobalt)) bottom / 100% 2px no-repeat;
+  }
+}
+.rows-splitter:active,
+.rows-splitter:focus-visible {
+  outline: none;
+  background: linear-gradient(var(--cobalt), var(--cobalt)) bottom / 100% 2px no-repeat;
+}
+@media (max-width: 899px) {
+  .rows-splitter {
+    display: none;
+  }
+  .folder-list:has(> .rows-splitter) {
+    padding-bottom: var(--sp-2);
+  }
+}
 /* "N more" opened says a project is being looked for, not a file: the
    list takes the panel, and Files keeps its header and a few rows. */
 .folder-list.all {
@@ -1347,9 +1434,18 @@ html.tab-dragging * {
   width: auto;
   padding-left: 0;
 }
-/* Folded, the projects' dot on the label's line, centred on it. */
-.side-head > .dot {
-  margin: 0 0 0 calc(-1 * var(--sp-1));
+/* Folded, the header is the whole list: no space under it, so the line
+   over Files meets the tab bar's line and the header's things sit
+   centred between the two lines. */
+.folder-list.folded {
+  padding-bottom: 0;
+}
+/* The Projects button's hover shape starts where the project rows'
+   highlights do (8 px left of the caret), its caret staying on the
+   marks' column. */
+.folder-list > .side-head .fold {
+  margin-left: calc(-1 * var(--sp-2));
+  padding-left: var(--sp-2);
 }
 /* The sidebar's section headers, after VS Code's view headers: one
    height (the tab bar's, so the first lines up with it), the disclosure
@@ -1556,7 +1652,7 @@ html.tab-dragging * {
   margin-left: auto;
   padding: 0;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   background: none;
   color: var(--faint);
   cursor: pointer;
@@ -2187,7 +2283,8 @@ button[data-tip] {
 .composer {
   --hit: var(--touch);
   --hit-pad: var(--sp-1);
-  padding: var(--sp-2) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom));
+  /* No top padding: the conversation runs flush to the box (2026-12-02). */
+  padding: 0 var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom));
   flex-shrink: 0;
 }
 /* A short window (a laptop at 200%, a phone on its side): what stacks
@@ -2198,6 +2295,7 @@ button[data-tip] {
 @media (max-height: 560px) {
   .composer-stack {
     max-height: 32vh;
+    overflow-x: hidden;
     overflow-y: auto;
     /* Its cut edge fades, so a card cut mid-line reads as more below; the
        padding keeps the fade on empty space when nothing is cut. */
@@ -2235,22 +2333,10 @@ button[data-tip] {
      20 px corner (its 16 px radius plus the inset). */
   padding: var(--sp-half) var(--sp-1) var(--sp-1) var(--sp-2);
 }
-/* What scrolls under the composer fades out above it, rather than being
-   cut at the card's edge. */
+/* No fade above the composer (2026-12-02: it read as a dark band
+   over the last lines): the conversation runs straight to the box. */
 .composer {
   position: relative;
-}
-/* Only under the transcript itself: never over an approval card docked
-   between the two. */
-.transcript + .composer::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 100%;
-  height: var(--sp-6);
-  background: linear-gradient(to bottom, transparent, var(--panel));
-  pointer-events: none;
 }
 
 .composer-box textarea {
@@ -2512,13 +2598,52 @@ button[data-tip] {
     margin-left: var(--sp-3);
   }
 }
-/* A tab being dragged rides above the others. */
-.tab.dragging { z-index: 2; opacity: .85; cursor: grabbing; box-shadow: 0 2px 8px rgba(0, 0, 0, .2); pointer-events: none; }
+/* Where a dragged tab would land: a soft accent bar in the gap the
+   pointer is nearest (Obsidian's), the strip its frame. */
+.tabs {
+  position: relative;
+}
+.tab-drop {
+  position: absolute;
+  top: var(--sp-1);
+  bottom: var(--sp-1);
+  width: calc(var(--sp-half) * 1.5);
+  margin-left: calc(var(--sp-half) * -0.75);
+  border-radius: var(--sp-half);
+  background: color-mix(in oklab, var(--cobalt) 60%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+/* The chip that follows the pointer while a tab is dragged: its icon and
+   title, just below and right of the arrow. */
+.tab-chip {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 16rem;
+  margin: var(--sp-1) 0 0 var(--sp-1);
+  padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-2);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-size: var(--t-ui);
+  font-weight: 500;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.tab-chip-icon {
+  display: flex;
+}
+/* A message's images, inside the box above the text, in line with it. */
 .attachments {
   display: flex;
   gap: var(--sp-2);
   overflow-x: auto;
-  margin-bottom: var(--sp-1);
+  padding: var(--sp-2) 0 0; /* the image lines up with the text under it */
 }
 /* Above the box: background tasks as chips, messages queued while a turn
    runs, processes earlier turns left running. Every stop and take-back is
@@ -2595,6 +2720,9 @@ button[data-tip] {
 .task-card-desc {
   font-weight: 500;
   color: var(--text);
+  /* A command with no description shows as itself, and a long unbroken
+     word in it (a path, a one-line script) ran out of the card. */
+  overflow-wrap: anywhere;
 }
 .task-card-rows {
   display: grid;
@@ -2611,6 +2739,8 @@ button[data-tip] {
 }
 .task-card-rows dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -2829,9 +2959,6 @@ button[data-tip] {
 /* Images going with the message: 64 px thumbnails, each with a remove
    button inside its corner (a 22 px circle in a 44 px target on a touch
    screen), the row scrolling sideways when there are many. */
-.attachments {
-  padding-top: var(--sp-half);
-}
 .attachment {
   position: relative;
   flex-shrink: 0;
@@ -2866,6 +2993,45 @@ button[data-tip] {
   padding: calc((var(--ctl-sm) - var(--icon-sm)) / 2);
   border-radius: var(--r-full);
   background: var(--text);
+}
+/* The bigger look at an attached image while the mouse is on it: above
+   the thumbnail, its whole picture, never wider or taller than half the
+   window. */
+.attach-peek {
+  position: fixed;
+  z-index: 1000;
+  margin-bottom: var(--sp-2);
+  max-width: min(32rem, 50vw);
+  max-height: 50vh;
+  object-fit: contain;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+  transform-origin: bottom left; /* it grows out of the thumbnail */
+  animation: peek-in var(--dur-2) var(--ease-out);
+}
+.attach-peek.out {
+  opacity: 0;
+  transform: scale(0.97);
+  transition: opacity var(--dur-1) var(--ease-in), transform var(--dur-1) var(--ease-in);
+}
+@keyframes peek-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-1)) scale(0.96);
+  }
+}
+/* With a mouse the remove badge is small and shows only over the image
+   (or with the keyboard on it), so the thumbnail is not half covered. */
+@media (pointer: fine) {
+  .attachment .tab-x svg {
+    padding: calc((var(--ctl-sm) - var(--icon-sm)) / 4);
+  }
+  .attachment:not(:hover):not(:focus-within) .tab-x {
+    opacity: 0;
+  }
 }
 /* The badge is the button's shape: it answers hover and press, the box
    around it does not. */
@@ -3015,7 +3181,7 @@ button[data-tip] {
   height: var(--mark);
   background-color: var(--run);
   border-radius: 50%;
-  animation: pulse 2.4s ease-in-out infinite;
+  animation: breathe 1.8s ease-in-out infinite;
 }
 @media (max-width: 600px) {
   .slash-row {
@@ -3138,9 +3304,19 @@ button[data-tip] {
 .picker-page {
   grid-area: 2 / 1;
   min-width: 0;
+  /* Its settings sit on the panel's floor: a page with fewer (Codex's)
+     keeps its spare room between the models and them, not under them. */
+  display: flex;
+  flex-direction: column;
 }
 .picker-page:not(.on) {
   visibility: hidden;
+}
+/* And every control in it at once: a Button's or a Switch's
+   transition-all animates visibility too, so the page's Effort menu and
+   Chrome switch lingered over the other page for their 150 ms. */
+.picker-page:not(.on) * {
+  transition: none !important; /* over the utilities layer's transition-all */
 }
 /* The model menu is as wide as Claude desktop's: a name over its
    caption, one tidy column. */
@@ -3181,11 +3357,15 @@ button[data-tip] {
     background: none;
   }
 }
-/* The models, then the session's settings under a line. */
+/* The models, then the session's settings under a line: the line on
+   the settings, so a page's spare room stays above it, with the models. */
 .picker-page [role='listbox']:not(:last-child) {
-  margin-bottom: var(--sp-1);
   padding-bottom: var(--sp-1);
-  border-bottom: 1px solid var(--line);
+}
+.picker-page > .picker-settings {
+  margin-top: auto;
+  padding-top: var(--sp-1);
+  border-top: 1px solid var(--line);
 }
 .picker-row {
   display: flex;
@@ -3607,10 +3787,10 @@ button[data-tip] {
   padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-5); /* on the title's 20 px edge */
   border-top: 1px solid var(--line);
 }
-/* With only the build in it (Open project) it is a caption under the
-   list, not a ruled band. */
+/* With only the versions in it (Settings) it is a caption under the
+   list on its rows' words, not a ruled band. */
 .sheet > .sheet-foot:has(> .sheet-version:only-child) {
-  padding-block: 0 var(--sp-1);
+  padding: 0 var(--sheet-x) var(--sheet-x) calc(var(--sheet-x) + var(--sp-3));
   border-top: 0;
 }
 
@@ -3964,13 +4144,13 @@ button[data-tip] {
 /* Steps and prose apart: a run of rows (tool calls, thinking) keeps 12 px
    from the prose above and below it, as Claude desktop sets its tool
    groups off, while rows in a run sit together. */
-.reply > :is(.tool-run, .tool, .thinking) {
+:is(.reply, .work-body) > :is(.tool-run, .tool, .thinking) {
   margin-block: 0;
 }
-.reply > :not(.tool-run, .tool, .thinking) + :is(.tool-run, .tool, .thinking) {
+:is(.reply, .work-body) > :not(.tool-run, .tool, .thinking) + :is(.tool-run, .tool, .thinking) {
   margin-top: var(--sp-3);
 }
-.reply > :is(.tool-run, .tool, .thinking):has(+ :not(.tool-run, .tool, .thinking, .reply-actions)) {
+:is(.reply, .work-body) > :is(.tool-run, .tool, .thinking):has(+ :not(.tool-run, .tool, .thinking, .reply-actions)) {
   margin-bottom: var(--sp-3);
 }
 /* Thinking is a row that says so, with a line of it; open, the whole of
@@ -4194,6 +4374,59 @@ button[data-tip] {
   padding-left: var(--sp-3);
   border-left: 1px solid var(--line);
 }
+/* Fold the work (settings): a reply's working as one quiet line over the
+   answer, in the run line's second colour; its words are the latest step
+   and come in as each step starts. */
+.reply > .work-fold {
+  margin: 0 0 var(--sp-3);
+}
+.work-line {
+  color: var(--text-2);
+}
+/* Open, the working under its rail: notes in the second colour, so the
+   answer under it stays the one in full ink. */
+.work-body {
+  padding-block: var(--sp-1);
+  color: var(--text-2);
+}
+.work-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-fold.work-live .work-label {
+  animation: work-step var(--dur-2) var(--ease-out);
+}
+/* While it works, how many steps so far, on the line's right end. */
+.work-count {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--sp-3);
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+@keyframes work-step {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-half));
+  }
+}
+/* The mark: the pulsing dot while the turn works, then the setting's
+   icon at the dot's weight (a size under a chevron, the faint colour). */
+.work-mark {
+  color: var(--faint);
+}
+.work-mark svg {
+  width: calc(var(--icon-sm) - var(--sp-half));
+  height: calc(var(--icon-sm) - var(--sp-half));
+}
+@media (prefers-reduced-motion: reduce) {
+  .work-fold.work-live .work-label {
+    animation: none;
+  }
+}
 /* Over a working group's last few steps: how many went before. */
 .run-earlier {
   color: var(--faint);
@@ -4320,18 +4553,16 @@ button[data-tip] {
   background: var(--raised);
   font-size: var(--t-sm);
 }
+/* A new session's words in the middle of the empty page. */
+.transcript:has(> .new-session) {
+  display: flex;
+  flex-direction: column;
+}
 .new-session {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--sp-1);
-}
-/* A new session opens on the mark, quiet over its line. */
-.new-session-mark {
-  width: var(--sp-7);
-  height: var(--sp-7);
-  margin-bottom: var(--sp-3);
-  opacity: 0.9;
 }
 .new-session-title {
   font-size: var(--t-title);
@@ -4567,17 +4798,6 @@ button[data-tip] {
 .cli-version.failed {
   color: var(--err);
 }
-/* Settings menu's Update Claude CLI and Codex CLI: what the run said, under its name. */
-.update-cli .update-says {
-  display: block;
-  font-size: var(--t-xs);
-  color: var(--faint);
-}
-.update-cli .update-says.failed {
-  color: var(--err);
-  white-space: normal;
-  max-width: 16rem;
-}
 /* A background task's news (it ended, a monitor printed) is a message to
    Claude that starts a turn: a bubble on the right, as a prompt's, but
    the system's (no fill, its label and mark muted), so the reply under
@@ -4766,6 +4986,34 @@ button[data-tip] {
   .tree-empty {
     min-height: var(--ctl);
   }
+}
+/* Rename and new file or folder: the name becomes a field in its row,
+   the rest of the row's width, as VS Code's tree does. */
+.tree-input {
+  flex: 1;
+  min-width: 0;
+  height: calc(100% - var(--sp-1));
+  font: inherit;
+  padding: 0 var(--sp-1);
+  border: 1px solid var(--focus);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--text);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.tree-row.editing {
+  cursor: default;
+}
+/* The row whose menu is open keeps a ring, so the menu's target is plain. */
+.tree-row.menu-on {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+/* A link to a file outside the project, just clicked: its path is copied. */
+.reply a[data-abs].copied::after {
+  content: ' (path copied)';
+  color: var(--text-2);
 }
 /* The open file: the accent's job of marking the selected row. */
 .tree-row:focus-visible {
@@ -5562,30 +5810,39 @@ button[data-tip] {
   color: var(--text-2);
 }
 
-/* Every sheet's title on its rows' mark edge (the list's 8 px inset and a
-   row's 12 px padding), and every list row's mark in one 16 px box, so
-   History, Open tabs and Open project put marks on one column and names
-   on one edge. */
-.sheet > .bar {
-  padding-left: calc(var(--sp-2) + var(--sp-3));
-}
-/* Open project and Browse: one 16 px inner edge on both sides for the
-   title, the fields, the rows' highlights and the foot (the rows' marks
-   and the filter's lens 12 px further in), and 8 px between each row of
-   controls, the list and the foot. */
-.open-sheet {
+/* Every sheet on one 16 px inset (--sheet-x) on all four sides: the
+   title from the left, the close button's × from the top and the right
+   (its 32 px button pads it 8), the fields' and the rows' boxes from the
+   sides and the bottom. Inside a row its mark and words sit 12 px further
+   in, with the day headings. 8 px between the head, each row of fields
+   and the list. */
+.sheet {
   --sheet-x: var(--sp-4);
 }
-.open-sheet > .bar {
+.sheet > .bar {
   min-height: 0;
-  padding: var(--sp-3) var(--sp-3) 0 var(--sheet-x);
   gap: var(--sp-1);
+  /* 6 px: the × is drawn 4 px inside its 16 px box, so its ink lands
+     on the title's 16 px. */
+  padding: calc(var(--sp-2) - var(--sp-half)) calc(var(--sp-2) - var(--sp-half)) 0 var(--sheet-x);
 }
-.open-sheet > :is(.filter-row, .crumb-row) {
+/* A head that starts with a button (Browse's back) puts its glyph on the
+   edge too. */
+.sheet > .bar:has(> button:first-child) {
+  padding-left: calc(var(--sp-2) - var(--sp-half));
+}
+.sheet > :is(.filter-row, .crumb-row) {
   padding: var(--sp-2) var(--sheet-x) 0;
 }
-.open-sheet > .bar + :is(.filter-row, .crumb-row) {
-  padding-top: var(--sp-3);
+.sheet > .list.scroll {
+  padding: var(--sp-2) var(--sheet-x) var(--sheet-x);
+}
+.sheet > .history-empty {
+  margin: 0;
+  padding: var(--sp-2) var(--sheet-x) var(--sheet-x);
+}
+.sheet > .sheet-foot {
+  padding: var(--sheet-x);
 }
 /* Browse's path as a breadcrumb, on the filter's line in Open project:
    each step a small quiet button, the one Browse stands in in the text's
@@ -5631,8 +5888,9 @@ button[data-tip] {
   font-weight: 500;
   cursor: text;
 }
+/* Browse's steps only: the file header's path is words, not buttons. */
 @media (hover: hover) {
-  .crumb:not(.here):hover {
+  .crumbs .crumb:not(.here):hover {
     background: var(--hover);
     color: var(--text);
   }
@@ -5657,15 +5915,6 @@ button[data-tip] {
   .crumb {
     height: var(--touch);
   }
-}
-.open-sheet > .list.scroll {
-  padding: var(--sp-2) var(--sheet-x);
-}
-.open-sheet > .sheet-foot {
-  padding: var(--sp-3) var(--sheet-x);
-}
-.open-sheet > .sheet-foot:has(> .sheet-version:only-child) {
-  padding: 0 var(--sheet-x) var(--sp-3) calc(var(--sheet-x) + var(--sp-3));
 }
 .sheet .list .item > :is(.agent-icon, .file-icon, .folder-icon, .project-icon) {
   flex: none;
@@ -6045,11 +6294,6 @@ button[data-tip] {
   }
 
 @media (pointer: fine) {
-  :root[data-theme='dark'] .sheet-back {
-    background: rgba(0, 0, 0, 0.6);
-  }
-}
-@media (pointer: fine) {
   }
 /* Badge: a count is shadcn's secondary badge, round ends, 600. */
 @media (pointer: fine) {
@@ -6107,4 +6351,103 @@ button[data-tip] {
 .tab:is(.active, :hover) + .tab::after,
 .tab + .tab:is(.active, :hover)::after {
   display: none;
+}
+
+/* Sheet lists: 2 px between rows, so two highlights (the one on screen and
+   the one under the pointer) never run together, and the first day heading
+   close under the head, the 8 px the list already keeps. */
+.sheet > .list.scroll > .item + .item {
+  margin-top: var(--sp-half);
+}
+.sheet > .list.scroll > .list-head:first-child {
+  padding-top: var(--sp-1);
+}
+/* Recent sessions: with a mouse, a row's Delete takes its time's place
+   under the pointer instead of holding an empty column on every row. */
+@media (hover: hover) and (pointer: fine) {
+  .history .item {
+    position: relative;
+  }
+  .history .item > .row-delete {
+    position: absolute;
+    top: 50%;
+    right: var(--sp-1);
+    translate: 0 -50%;
+  }
+  .history .item:is(:hover, :focus-within) .age {
+    visibility: hidden;
+  }
+}
+/* With a mouse a sheet's one-line rows are 36 px, not a touch target's
+   44 (a two-line row grows to its words). */
+@media (pointer: fine) {
+  .sheet .list .item {
+    min-height: calc(var(--ctl) + var(--sp-2));
+  }
+}
+
+/* An × or a row's own button inside a tab or a row (a tab, a project, a
+   sheet's rows): one 20 px box everywhere, faint, its glyph near white
+   under the pointer. A patch of its own only on the selected tab
+   or row; on any other the row's hover patch is the one tone under it
+   (Obsidian's: two tones, not three). */
+.row-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--sp-5);
+  height: var(--sp-5);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--faint);
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .row-x {
+    width: var(--touch);
+    height: var(--touch);
+  }
+}
+@media (pointer: fine) {
+  .folder-x {
+    width: var(--sp-5);
+    height: var(--sp-5);
+  }
+  .folder-row .row-end .folder-x {
+    margin: auto;
+  }
+}
+/* A tab's × rests faint like the rest, not in the tab's own ink, so the
+   pointer on it brightens it rather than dims it. */
+@media (hover: hover) {
+  .tab .tab-x {
+    color: var(--faint);
+  }
+}
+@media (hover: hover) {
+  .row-x:hover,
+  .folder-x:hover,
+  .tab:not(.active) .tab-x:hover {
+    background: none;
+    color: var(--text);
+  }
+  :is(.item.current, .folder-row.on) :is(.row-x, .folder-x):hover,
+  .tab.active .tab-x:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
+
+/* One axis per scroller. A box that sets overflow on one axis gets auto
+   on the other too (CSS turns the visible axis into auto), so a sideways
+   swipe slid the transcript a few px and a vertical one moved the tab
+   strip up and down. The axis each one does not scroll is shut here. */
+:is(.page, .list.scroll, .explorer-panel .explorer, .folder-list, .drawer, .transcript, .leftovers-list, .slash-menu, .perm-card, .devices, .file-md, .card-page) {
+  overflow-x: hidden;
+}
+:is(.tabs, .term-keys-row, .attachments, .md pre, .md table, .crumbs) {
+  overflow-y: hidden;
 }

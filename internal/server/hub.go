@@ -29,6 +29,7 @@ import (
 //	queue           Queue: the session's messages waiting for its turn to end (queue.go)
 //	leftovers       Leftovers: processes the session's last turn left running (leftovers.go)
 //	release         Latest: a newer release's tag (release.go)
+//	ui              UI: the UI folder changed (uidir.go); pages reload once hidden
 //	snapshot        Turns: every running turn's partial blocks and pending
 //	                permissions. Background: each session's background tasks.
 //	                Queues: each session's queued messages. AllLeftovers: each
@@ -62,6 +63,7 @@ type Ev struct {
 	Build        string                  `json:"build,omitempty"`        // snapshot: the server's version; a page loaded from another build reloads once hidden
 	Latest       string                  `json:"latest,omitempty"`       // release, snapshot: a newer release's tag (release.go)
 	Update       string                  `json:"update,omitempty"`       // release, snapshot: the tag the server is installing by itself
+	UI           string                  `json:"ui,omitempty"`           // ui, snapshot: the served UI's fingerprint when it comes from a folder (uidir.go); a page loaded from another reloads once hidden
 }
 
 type Permission struct {
@@ -139,6 +141,7 @@ type hub struct {
 	build  string                  // the server's version, in every snapshot: a page from an older build reloads itself
 	latest string                  // a newer release's tag, once found (release.go), in every snapshot
 	update string                  // the tag being installed by itself (release.go), in every snapshot
+	ui     string                  // the UI folder's fingerprint (uidir.go), in every snapshot
 }
 
 func newHub() *hub {
@@ -183,6 +186,8 @@ func (h *hub) publish(e Ev) {
 func (h *hub) apply(e Ev) {
 	t := h.live[e.Session]
 	switch e.Type {
+	case "ui":
+		h.ui = e.UI
 	case "tasks":
 		if len(e.Tasks) == 0 {
 			delete(h.tasks, e.Session)
@@ -288,7 +293,7 @@ func (h *hub) subscribe(last string) (s *sub, replay []event, snap *event) {
 	for s, l := range h.left {
 		left[s] = l
 	}
-	data, _ := json.Marshal(Ev{Type: "snapshot", Turns: turns, Background: bg, Queues: qs, AllLeftovers: left, Gap: last != "", Build: h.build, Latest: h.latest, Update: h.update})
+	data, _ := json.Marshal(Ev{Type: "snapshot", Turns: turns, Background: bg, Queues: qs, AllLeftovers: left, Gap: last != "", Build: h.build, UI: h.ui, Latest: h.latest, Update: h.update})
 	return s, nil, &event{seq: h.seq, id: fmt.Sprintf("%s-%d", h.epoch, h.seq), data: data}
 }
 

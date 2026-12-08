@@ -1,16 +1,20 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { activate } from './a11y'
+import { Fragment, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Slot } from 'radix-ui'
+import { sheetBack, sheetPanel } from '@/lib/dialog'
+import { activate, scrolledEdge } from './a11y'
+import { ask } from './ask'
 import { api, HTTPError, postJSON } from './api'
 import { cliLabel, cliSays, refreshConfig, releasesURL, useConfig, type CLI, type CLIUpdate } from './config'
 import { StreamDot } from './Home'
 import { Mark } from './mark'
-import { CloseIcon, CopyIcon, DevicesIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, TerminalIcon, UpdateIcon } from './icons'
+import { CloseIcon, CopyIcon, DevicesIcon, FoldWorkIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, TerminalIcon, TrashIcon, UpdateIcon } from './icons'
 import { copyText } from './clip'
 import { keepInView } from './PopMenu'
 import { busy, tasksTitle, working } from './live'
 import { followMoves, isUnread, sameFolder } from './local'
 import { OpenFolder } from './OpenFolder'
-import { baseName, folderHash } from './route'
+import { ago, baseName, folderHash } from './route'
 import { refreshLists, useStore } from './store'
 import { isDark, setDark } from './theme'
 import { ErrorMark } from './ToolView'
@@ -19,8 +23,8 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { menuItem, menuLabel, menuSeparator, menuShortcut, menuSurface } from '@/lib/menu'
 import { SwitchLook } from '@/lib/switch'
+import { setFoldWork, useFoldWork } from './prefs'
 import { toastClass } from '@/lib/toast'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
 // The open folders: switching, opening and closing them all happen here,
 // there is no folder page and no top bar. They are a list at the top of
@@ -31,8 +35,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 // get activity.
 
 // Rows the explorer's list shows before "+N more": the current folder and
-// the most recently active others.
-const maxRows = 3
+// the most recently active others. Three unless the bar under the list was
+// dragged, kept per browser: one person wanted four, another three.
+const rowsKey = 'dakort.projectRows'
+const clampRows = (n: number) => Math.min(12, Math.max(2, Math.round(n) || 3))
 const foldedKey = 'dakort.foldersFolded'
 
 function useFolders(current: string) {
@@ -67,8 +73,10 @@ function useFolders(current: string) {
   }
   // Closing only takes a folder off the list (on every device); it comes
   // back by itself when one of its sessions has new activity. Closing the
-  // current one moves to a neighbour, or home when it was the last.
+  // current one moves to a neighbour, or home when it was the last. It
+  // asks first, from the × and the row's menu alike (2026-12-07).
   const close = async (f: Folder) => {
+    if (!(await ask({ title: `Close ${baseName(f.path)}?`, text: 'It leaves the list on every device and comes back when one of its sessions has new activity. Nothing on disk changes.', action: 'Close' }))) return
     const i = open.indexOf(f)
     const next = open[i + 1] ?? open[i - 1]
     if (f.path === current && next) location.hash = folderHash(next.path)
@@ -290,6 +298,46 @@ export function FolderList({ current }: { current: string }) {
     setFolded(!folded)
     localStorage.setItem(foldedKey, folded ? '0' : '1')
   }
+  const [maxRows, setMaxRows] = useState(() => clampRows(Number(localStorage.getItem(rowsKey))))
+  const keepRows = (n: number) => {
+    setMaxRows(n)
+    localStorage.setItem(rowsKey, String(n))
+  }
+  // A row's height, and the most rows worth asking for: no more than there
+  // are projects (past that a drag moves nothing and must be undone in
+  // vain), nor than fit in the list's height with the "N more" row (past
+  // that the list scrolls and takes the bar out of sight).
+  const measure = (bar: HTMLElement) => {
+    const list = bar.parentElement
+    const one = list?.querySelector<HTMLElement>(':scope > .folder-row')
+    const step = one ? one.offsetHeight + parseFloat(getComputedStyle(one).marginTop) : 30
+    let top = Math.min(12, Math.max(3, open.length - 1)) // all show from length - 1
+    if (list) {
+      const mh = getComputedStyle(list).maxHeight
+      const room = mh.endsWith('%') ? (parseFloat(mh) / 100) * (list.parentElement?.clientHeight ?? 0) : parseFloat(mh)
+      const rows = list.querySelectorAll(':scope > .folder-row').length
+      if (room > 0) top = Math.min(top, rows - 1 + Math.floor((room - list.scrollHeight) / step))
+    }
+    return { step, top: Math.max(2, top) }
+  }
+  // The bar under the rows: dragged, a row's height adds or takes a row.
+  const dragRows = (e: PointerEvent<HTMLDivElement>) => {
+    e.preventDefault() // or the drag selects text on its way
+    const el = e.currentTarget
+    const { step, top } = measure(el)
+    const y0 = e.clientY
+    const from = Math.min(maxRows, top)
+    let n = from
+    el.setPointerCapture(e.pointerId)
+    el.onpointermove = (m) => {
+      n = Math.min(top, clampRows(from + (m.clientY - y0) / step))
+      setMaxRows(n)
+    }
+    el.onpointerup = el.onpointercancel = () => {
+      el.onpointermove = el.onpointerup = el.onpointercancel = null
+      keepRows(n)
+    }
+  }
 
   // Which rows show goes by latest activity, so the folders in use stay in
   // sight; the rows themselves stay in name order.
@@ -308,10 +356,9 @@ export function FolderList({ current }: { current: string }) {
     shown = open.filter((f) => f.path === current || working(f) || recent.includes(f))
   }
   const hidden = open.filter((f) => !shown.includes(f))
-  const elsewhere = others(open, current, state)
 
   return (
-    <div className={cn('folder-list', all && 'all')}>
+    <div className={cn('folder-list', all && 'all', folded && 'folded')}>
       {/* A section header after VS Code's: the disclosure flush left, the
           title, and its action on the right, shown under the pointer. */}
       <div className="side-head">
@@ -320,9 +367,6 @@ export function FolderList({ current }: { current: string }) {
           <span className="explorer-title">Projects</span>
         </button>
         <StreamDot />
-        {/* Folded, the projects' news rides on the header, on the label's
-            line (VS Code's badge on a folded section). */}
-        {folded && elsewhere && <ActivityDot st={elsewhere} />}
         <span className="grow" />
         <span className="side-actions">
           <Button variant="ghost" size="icon-xs" className="text-muted-foreground hover:text-foreground" onClick={pick} aria-label="Open project" title="Open project">
@@ -349,6 +393,28 @@ export function FolderList({ current }: { current: string }) {
         </>
       )}
       <VersionLine />
+      {/* On the line over Files: the gap above it is the handle. */}
+      {!folded && !all && (
+        <div
+          className="rows-splitter"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Projects shown"
+          aria-valuenow={maxRows}
+          aria-valuemin={2}
+          aria-valuemax={12}
+          tabIndex={0}
+          title="Drag to show more or fewer projects"
+          onPointerDown={dragRows}
+          onKeyDown={(e) => {
+            const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+            if (!d) return
+            e.preventDefault()
+            const { top } = measure(e.currentTarget)
+            keepRows(Math.min(top, clampRows(Math.min(maxRows, top) + d)))
+          }}
+        />
+      )}
       {sheet}
     </div>
   )
@@ -369,7 +435,7 @@ export function Brand() {
 // goes to the tab's title there) and the settings menu. On a laptop the
 // sidebar has no foot, so the file tree keeps the whole height, and the
 // settings are a gear at the tab bar's end (Cursor's, VS Code's Manage).
-export function DrawerFoot({ onDevices, onTerminal }: { onDevices: () => void; onTerminal: () => void }) {
+export function DrawerFoot({ onDevices, onTerminal, onTrash }: { onDevices: () => void; onTerminal: () => void; onTrash: () => void }) {
   const row = cn('foot-row', 'rounded-md text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground')
   return (
     <div className="drawer-foot">
@@ -378,6 +444,12 @@ export function DrawerFoot({ onDevices, onTerminal }: { onDevices: () => void; o
           <TerminalIcon />
         </span>
         <span className="grow">Terminal</span>
+      </button>
+      <button className={row} onClick={onTrash}>
+        <span className="lead">
+          <TrashIcon />
+        </span>
+        <span className="grow">Trash</span>
       </button>
       <SettingsMenu onDevices={onDevices} side="top">
         <button className={row}>
@@ -391,82 +463,121 @@ export function DrawerFoot({ onDevices, onTerminal }: { onDevices: () => void; o
   )
 }
 
-// UpdateCLI runs a CLI's own update on the computer now (`claude update`,
+// UpdateRow runs a CLI's own update on the computer now (`claude update`,
 // `codex update`), the same run the service makes once a day (the CLIs
 // update themselves only when started in a terminal), and says what came
-// of it under its name, the menu kept open: the version, or the step to
-// take when it could not.
-export function UpdateCLI({ name }: { name: CLI['name'] }) {
+// of it under its name: the version, or the step to take when it could
+// not.
+function UpdateRow({ name }: { name: CLI['name'] }) {
   const cfg = useConfig()
   const [going, setGoing] = useState(false)
   const [mine, setMine] = useState<CLIUpdate | null>(null)
   if (!cfg.clis?.some((c) => c.name === name && c.found)) return null
   const upd = mine ?? cfg.cliUpdates?.[name]
   const says = going ? 'Updating…' : upd ? cliSays(upd) : ''
+  const run = async () => {
+    if (going) return
+    setGoing(true)
+    try {
+      setMine(await postJSON<CLIUpdate>(`/api/cli/${name}/update`, {}))
+    } catch (err) {
+      setMine({ at: new Date().toISOString(), state: 'failed', said: err instanceof Error ? err.message : String(err), command: `${name} update` })
+    } finally {
+      setGoing(false)
+      refreshConfig(Date.now(), true) // the foot's line, and a new version's models
+    }
+  }
   return (
-    <DropdownMenuItem
-      className={`update-cli update-${name}`}
-      aria-busy={going}
-      onSelect={async (e) => {
-        e.preventDefault()
-        if (going) return
-        setGoing(true)
-        try {
-          setMine(await postJSON<CLIUpdate>(`/api/cli/${name}/update`, {}))
-        } catch (err) {
-          setMine({ at: new Date().toISOString(), state: 'failed', said: err instanceof Error ? err.message : String(err), command: `${name} update` })
-        } finally {
-          setGoing(false)
-          refreshConfig(Date.now(), true) // the sheet's line, and a new version's models
-        }
-      }}
-    >
+    <li className={`item update-cli update-${name}`} role="button" tabIndex={0} aria-busy={going} onClick={run} onKeyDown={activate(run)}>
       <UpdateIcon />
-      <span className="grow">
-        Update {cliLabel(name)}
-        {says && <span className={'update-says' + (!going && upd?.state === 'failed' ? ' failed' : '')}>{says}</span>}
-      </span>
-    </DropdownMenuItem>
+      <div className="item-main">
+        <div className="item-title">Update {cliLabel(name)}</div>
+        {says && <div className={!going && upd?.state === 'failed' ? 'small error' : 'faint small ellipsis'}>{says}</div>}
+      </div>
+    </li>
   )
 }
 
-// SettingsMenu holds what used to sit at the sidebar's foot: Other devices
-// and the theme, then the version, quiet, at the end (Linear's and Claude
-// desktop's account menu).
-export function SettingsMenu({ onDevices, children, side = 'bottom' }: { onDevices: () => void; children: ReactNode; side?: 'top' | 'bottom' | 'right' }) {
+// SettingsMenu opens Settings from what it wraps (the sidebar's foot, the
+// activity bar): a sheet as Open project and Trash are, with the theme,
+// Fold the work, Other devices and the CLIs' updates, and under them the
+// versions, quiet (Dakort's, and each CLI's from its last update, its tip
+// what that update said: an install that cannot update itself stays
+// behind otherwise, unseen).
+export function SettingsMenu({ onDevices, children }: { onDevices: () => void; children: ReactNode; side?: 'top' | 'bottom' | 'right' }) {
+  const [open, setOpen] = useState(false)
   const [dark, setDarkState] = useState(isDark)
+  const foldWork = useFoldWork()
   const build = useStore((s) => s.build)
+  const upd = useConfig().cliUpdates
+  const close = () => setOpen(false)
+  const flipDark = () => (setDark(!dark), setDarkState(!dark))
+  const flipFold = () => setFoldWork(!foldWork)
+  const devices = () => (close(), onDevices())
   return (
-    <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      <DropdownMenuContent side={side} align="end" className="settings-menu min-w-52">
-        <DropdownMenuItem onSelect={onDevices}>
-          <DevicesIcon />
-          Other devices
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          role="menuitemcheckbox"
-          aria-checked={dark}
-          onSelect={(e) => {
-            e.preventDefault()
-            setDark(!dark)
-            setDarkState(!dark)
-          }}
-        >
-          <MoonIcon />
-          <span className="grow">Dark mode</span>
-          <SwitchLook on={dark} className="ml-4" />
-        </DropdownMenuItem>
-        <UpdateCLI name="claude" />
-        <UpdateCLI name="codex" />
-        {build && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Dakort {build}</DropdownMenuLabel>
-          </>
+    <>
+      <Slot.Root aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        {children}
+      </Slot.Root>
+      {open &&
+        createPortal(
+          <div className={sheetBack()} onClick={close}>
+            <div className={sheetPanel({ className: 'settings-sheet min-[900px]:max-w-md' })} role="dialog" aria-label="Settings" ref={scrolledEdge} onClick={(e) => e.stopPropagation()}>
+              <header className="bar">
+                <b>Settings</b>
+                <span className="grow" />
+                <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground" onClick={close} aria-label="Close">
+                  <CloseIcon />
+                </Button>
+              </header>
+              <ul className="list scroll">
+                <li className="item" role="switch" aria-checked={dark} tabIndex={0} onClick={flipDark} onKeyDown={activate(flipDark)}>
+                  <MoonIcon />
+                  <div className="item-main">Dark mode</div>
+                  <SwitchLook on={dark} />
+                </li>
+                <li className="item" role="switch" aria-checked={foldWork} tabIndex={0} onClick={flipFold} onKeyDown={activate(flipFold)}>
+                  <FoldWorkIcon />
+                  <div className="item-main">
+                    <div className="item-title">Fold the work</div>
+                    <div className="faint small">A reply's steps fold into one line over its answer</div>
+                  </div>
+                  <SwitchLook on={foldWork} />
+                </li>
+                <li className="item" role="button" tabIndex={0} onClick={devices} onKeyDown={activate(devices)}>
+                  <DevicesIcon />
+                  <div className="item-main">Other devices</div>
+                  <Icon name="chevron-right" sm className="faint" />
+                </li>
+                <UpdateRow name="claude" />
+                <UpdateRow name="codex" />
+              </ul>
+              {build && (
+                <div className="sheet-foot">
+                  <span className="sheet-version faint small">
+                    <a href={releasesURL} target="_blank" rel="noopener noreferrer">
+                      Dakort {build}
+                    </a>
+                    {(['claude', 'codex'] as const).map((name) => {
+                      const u = upd?.[name]
+                      if (!u) return null
+                      const failed = u.state === 'failed'
+                      const checked = `(checked ${ago(u.at) === 'now' ? 'just now' : ago(u.at) + ' ago'})`
+                      return (
+                        <span key={name} className={cn('cli-version', failed && 'failed')} title={[u.state === 'updated' && u.was ? `Updated from ${u.was} to ${u.version}` : u.said, checked, u.state === 'managed' ? cliSays(u) : ''].filter(Boolean).join(' ')}>
+                          {' · '}
+                          {failed ? `${cliLabel(name)} ${cliSays(u).replace(/^D/, 'd')}` : `${cliLabel(name)} ${u.version ?? ''}`.trim()}
+                        </span>
+                      )
+                    })}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body,
         )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    </>
   )
 }
 

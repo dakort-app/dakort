@@ -50,10 +50,10 @@ test('the explorer sorts by date or by name', async ({ page }, info) => {
   expect(await checked()).toBe('Recent')
 })
 
-// A right-click on a file asks before deleting it; Undo puts it back. The
-// listing gets a made-up file and the delete and restore are caught, so
-// nothing in the real project is touched (filetrash_test.go moves real
-// files). A folder's right-click asks nothing.
+// A right-click on a file opens the tree's menu; its Delete goes at once,
+// and Undo puts it back. The listing gets a made-up file and the delete
+// and restore are caught, so nothing in the real project is touched
+// (filetrash_test.go moves real files).
 test('a file is deleted from the explorer, with Undo', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'the explorer is a drawer on a phone; a long press there, same code')
   const name = 'madetest-gone.txt'
@@ -82,26 +82,55 @@ test('a file is deleted from the explorer, with Undo', async ({ page }, info) =>
   const panel = page.locator('.explorer-panel')
   const row = panel.locator('.tree-row', { hasText: name })
   await row.click({ button: 'right' })
-  const ask = page.getByRole('dialog', { name: `Delete ${name}` })
-  await expect(ask).toContainText(`Delete ${name}?`)
-  // Keep it: nothing is sent.
-  await ask.getByRole('button', { name: 'Keep it' }).click()
-  await expect(ask).toHaveCount(0)
+  const menu = page.getByRole('menu', { name })
+  // Closed with Escape: nothing is sent.
+  await expect(menu.getByRole('menuitem', { name: /^Delete/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
   expect(asked).toEqual([])
+  // Delete asks nothing; the toast's Undo is the way back.
   await row.click({ button: 'right' })
-  await ask.getByRole('button', { name: 'Delete' }).click()
+  await menu.getByRole('menuitem', { name: /^Delete/ }).click()
   await expect(page.locator('.toast')).toContainText(`Deleted ${name}`)
   await expect(row).toHaveCount(0)
   await page.screenshot({ path: 'test-results/explorer-deleted.png' })
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
   await expect(row).toHaveCount(1)
   expect(asked).toEqual(['delete ' + name, 'restore ' + entry])
-  // A folder is not offered.
-  const folder = panel.locator('.tree-row:has(.folder-icon)').first()
-  if (await folder.count()) {
-    await folder.click({ button: 'right' })
-    await expect(ask).toHaveCount(0)
-  }
+})
+
+// The Trash panel, from the activity bar's trash, lists what was deleted
+// with Restore on each, which puts it back by its kind's endpoint. The
+// list and the restore are caught, so the real trash is not touched.
+test('the trash lists what was deleted, and restores it', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the activity bar is a laptop one; the phone drawer opens the same panel')
+  const now = Date.now()
+  const iso = (ms: number) => new Date(ms).toISOString()
+  const list = [
+    { name: 'made-filetrash-2-0123456789abcdef', kind: 'folder', root: '/w/proj', paths: ['src/old'], deleted: iso(now - 60_000), expires: iso(now + 30 * 86_400_000) },
+    { name: 'made-trash-1-11111111-2222-4333-8444-555555555555', kind: 'session', title: 'madetest session', provider: 'claude', deleted: iso(now - 3 * 86_400_000), expires: iso(now + 27 * 86_400_000) },
+  ]
+  const asked: string[] = []
+  await page.route(/\/api\/trash$/, (route) => route.fulfill({ json: list }))
+  await page.route(/\/api\/(files\/restore|trash\/[^/]+\/restore)/, (route) => {
+    const u = new URL(route.request().url())
+    asked.push(u.pathname.includes('/files/') ? 'file ' + route.request().postDataJSON().trash : 'session ' + u.pathname.split('/')[3])
+    return route.fulfill({ json: {} })
+  })
+  await openSession(page, (l) => l[0])
+  await page.locator('.activity-bar').getByRole('button', { name: 'Trash' }).click()
+  const panel = page.getByRole('dialog', { name: 'Trash' })
+  await expect(panel.locator('.list-head')).toHaveText(['Today', 'Earlier'])
+  const folder = panel.locator('.item', { hasText: 'old' })
+  await expect(folder).toContainText('Folder · proj/src')
+  await expect(folder).toContainText('gone in 30 days')
+  await page.screenshot({ path: 'test-results/trash.png' })
+  await folder.getByRole('button', { name: 'Restore' }).click()
+  await expect(folder.getByRole('status')).toHaveText('Restored')
+  await panel.locator('.item', { hasText: 'madetest session' }).getByRole('button', { name: 'Restore' }).click()
+  expect(asked).toEqual(['file ' + list[0].name, 'session ' + list[1].name])
+  await panel.getByRole('button', { name: 'Close' }).click()
+  await expect(panel).toHaveCount(0)
 })
 
 // A CSV opens as a table: the header stays at the top while the rows

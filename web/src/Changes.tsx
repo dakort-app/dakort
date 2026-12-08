@@ -122,16 +122,15 @@ function RepoChanges({ root, repo, files, many, onOpen, active }: RepoProps) {
         key={p}
         className={rowClass(p)}
         data-path={p}
+        data-tip={slash > 0 ? inRepo : undefined}
         tabIndex={0}
         onClick={() => open(f.path)}
         onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open(f.path)}
         aria-expanded={dir ? dirs.has(p) : undefined}
       >
         {dir ? <FolderIcon /> : <FileIcon path={inRepo.slice(slash + 1)} size={16} />}
-        <span className="ellipsis">
-          <span className={'change-name git-' + st}>{inRepo.slice(slash + 1)}</span>
-          {slash > 0 && <span className="faint small"> {inRepo.slice(0, slash)}</span>}
-        </span>
+        {/* The name alone; where it lives shows on hover and in the diff. */}
+        <span className={'ellipsis change-name git-' + st}>{inRepo.slice(slash + 1)}</span>
         <span className="scm-n">
           {!!f.wa && <span className="git-U">+{f.wa}</span>}
           {!!f.wd && <span className="git-D">−{f.wd}</span>}

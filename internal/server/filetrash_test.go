@@ -12,8 +12,8 @@ import (
 	"github.com/dakort-app/dakort/internal/transcript"
 )
 
-// Deleting a file moves it into the trash and Undo puts it back; folders,
-// .git, credentials and paths outside the folder are refused, and a
+// Deleting a file or folder moves it into the trash and Undo puts it
+// back; .git, credentials and paths outside the folder are refused, and a
 // restore never writes over a file that took the name meanwhile.
 func TestFilesDeleteAndRestore(t *testing.T) {
 	tmp := t.TempDir()
@@ -40,7 +40,10 @@ func TestFilesDeleteAndRestore(t *testing.T) {
 	if code, out := post(t, base+"/api/folders/open", map[string]string{"path": root}); code != 200 {
 		t.Fatalf("open: %d %s", code, out)
 	}
-	exists := func(name string) bool { _, err := os.Stat(filepath.Join(root, filepath.FromSlash(name))); return err == nil }
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
+		return err == nil
+	}
 	del := func(name string) (int, string) {
 		t.Helper()
 		code, out := post(t, fileURL(base, "delete", root, name), map[string]any{})
@@ -94,9 +97,34 @@ func TestFilesDeleteAndRestore(t *testing.T) {
 		t.Errorf("the new file was written over: %q", b)
 	}
 
-	// Refused: a folder, the root, .git, credentials, outside, missing, a bad entry.
+	// A folder goes whole, and comes back whole.
+	_, entry = del("sub")
+	if exists("sub") {
+		t.Fatalf("delete folder: %q", entry)
+	}
+	// The Trash panel lists it as a folder, newest first, with the file
+	// refused a restore above after it.
+	resp, body := fetch(t, base+"/api/trash", token)
+	var listed []struct {
+		Name, Kind, Root string
+		Paths            []string
+	}
+	if resp.StatusCode != 200 || json.Unmarshal(body, &listed) != nil || len(listed) != 2 {
+		t.Fatalf("trash list: %d %s", resp.StatusCode, body)
+	}
+	if l := listed[0]; l.Name != entry || l.Kind != "folder" || l.Root != root || len(l.Paths) != 1 || l.Paths[0] != "sub" {
+		t.Errorf("newest entry: %+v", l)
+	}
+	if l := listed[1]; l.Kind != "file" || l.Paths[0] != "report.docx" {
+		t.Errorf("older entry: %+v", l)
+	}
+	if code, p := restore(entry); code != 200 || p != "sub" || !exists("sub/deep.txt") {
+		t.Fatalf("restore folder: %d %q", code, p)
+	}
+
+	// Refused: the root, .git, credentials, outside, missing, a bad entry.
 	for name, want := range map[string]int{
-		"sub":              400,
+		".git":             403,
 		"":                 400,
 		".":                400,
 		".git/config":      403,

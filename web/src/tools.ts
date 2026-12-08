@@ -192,6 +192,51 @@ export function segments(parts: Part[]): Segment[] {
   return out
 }
 
+// splitWork parts a reply into its working and its answer: the answer is
+// the text (and images) after the last call or thinking, the working all
+// before it. A reply with no calls and no thinking is all answer.
+export function splitWork(parts: Part[]): { work: Part[]; answer: Part[] } {
+  let last = -1
+  parts.forEach((p, i) => {
+    if (p.kind === 'tool' || p.kind === 'thinking') last = i
+  })
+  return { work: parts.slice(0, last + 1), answer: parts.slice(last + 1) }
+}
+
+// latestStep is the working's line: the latest thing in it, in words. A
+// call as its row says it, a note as its last line (markdown marks off),
+// thinking as so.
+export function latestStep(parts: Part[]): string {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]
+    if (p.kind === 'tool') {
+      const h = toolHead(p.use)
+      return oneLine(h.target ? `${h.verb} ${h.target}` : h.verb)
+    }
+    if (p.kind === 'text') {
+      const line = p.text
+        .split('\n')
+        .map((l) => plain(l))
+        .filter(Boolean)
+        .pop()
+      if (line) return line
+    }
+    if (p.kind === 'thinking' && p.text.trim()) return 'Thinking'
+  }
+  return 'Working'
+}
+
+// A line of markdown as words: no heading or list marks, emphasis, code
+// ticks or link targets.
+const plain = (l: string) =>
+  oneLine(
+    l.replace(/^\s*```.*$/, '')
+      .replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|__|\*|`)/g, '')
+      .replace(/^[-*_]{3,}$/, ''),
+  )
+
 export type RunSummary = { steps: number; files: number; add: number; del: number; failed: number; running: number; label: string; phrases: [string, string][] }
 
 // What each kind of call did, for a run's line: a verb and its noun.
@@ -242,8 +287,10 @@ export function summary(parts: Part[]): RunSummary {
     s.phrases.push([verb, `${set.size} ${set.size === 1 ? one : many}`])
   }
   if (other) s.phrases.push(['', `${other} other ${other === 1 ? 'step' : 'steps'}`])
-  if (s.phrases[0][0]) s.phrases[0][0] = s.phrases[0][0][0].toUpperCase() + s.phrases[0][0].slice(1)
-  else s.phrases[0][1] = s.phrases[0][1][0].toUpperCase() + s.phrases[0][1].slice(1)
+  // A fold's working can be thinking and notes alone, with no calls to name.
+  const first = s.phrases[0]
+  if (first?.[0]) first[0] = first[0][0].toUpperCase() + first[0].slice(1)
+  else if (first) first[1] = first[1][0].toUpperCase() + first[1].slice(1)
   s.label = s.phrases.map(([v, r]) => (v ? v + ' ' + r : r)).join(' · ')
   return s
 }

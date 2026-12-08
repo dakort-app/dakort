@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { SettingsMenu } from './FolderBar'
-import { ChangesIcon, FilesIcon, SettingsIcon, TerminalIcon } from './icons'
+import { ChangesIcon, FilesIcon, SettingsIcon, TerminalIcon, TrashIcon } from './icons'
 import { Mark } from './mark'
 import { cn } from '@/lib/utils'
 
@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 // at the window's left edge, laptop only. Dakort's mark on top, then one
 // button per sidebar view, the one shown marked by a bar on its left edge
 // and its icon at full strength; then the panels the editor can show
-// (the terminal); the settings at its foot. A view's
+// (the terminal); the trash (Trash.tsx) and the settings at its foot. A view's
 // button again hides the sidebar, and the bar stays when it is hidden. On
 // a phone the sidebar is a sheet and keeps its own Files / Changes row.
 
@@ -21,9 +21,10 @@ type Props = {
   terminal: boolean
   onTerminal: () => void
   onDevices: () => void
+  onTrash: () => void
 }
 
-export function ActivityBar({ view, onView, changes, terminal, onTerminal, onDevices }: Props) {
+export function ActivityBar({ view, onView, changes, terminal, onTerminal, onDevices, onTrash }: Props) {
   return (
     <nav className="activity-bar" aria-label="Views">
       <div className="activity-mark" aria-hidden="true">
@@ -42,6 +43,9 @@ export function ActivityBar({ view, onView, changes, terminal, onTerminal, onDev
         <TerminalIcon />
       </Item>
       <span className="grow" />
+      <Item tip="Trash" onClick={onTrash}>
+        <TrashIcon />
+      </Item>
       <SettingsMenu onDevices={onDevices} side="right">
         <button type="button" className="activity-item" aria-label="Settings" title="Settings" data-tip-place="right">
           <SettingsIcon />

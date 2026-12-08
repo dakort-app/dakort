@@ -4,7 +4,10 @@
 # Scoop manifest to the tap repos with TAP_TOKEN (a fine-grained token
 # with contents write on dakort-app/homebrew-tap and dakort-app/scoop-bucket,
 # kept as a secret of the public repo). The same tag on the dev repo does
-# nothing here.
+# nothing here. It runs on macOS so the macOS builds can be signed with the
+# release certificate (DAKORT_SIGN_P12, a base64 .p12, and its password
+# DAKORT_SIGN_P12_PASSWORD): see scripts/sign-macos.sh. Without those
+# secrets the macOS builds stay ad-hoc signed.
 name: release
 on:
   push:
@@ -16,7 +19,7 @@ permissions:
 jobs:
   release:
     if: github.repository == 'dakort-app/dakort'
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +30,23 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Signing keychain
+        env:
+          P12: ${{ secrets.DAKORT_SIGN_P12 }}
+          P12_PASSWORD: ${{ secrets.DAKORT_SIGN_P12_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then echo "no DAKORT_SIGN_P12: macOS builds stay ad-hoc signed"; exit 0; fi
+          kc="$RUNNER_TEMP/dakort-sign.keychain-db"
+          pw=$(openssl rand -hex 16)
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          security import "$RUNNER_TEMP/sign.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" > /dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/sign.p12"
+          echo "DAKORT_SIGN_KEYCHAIN=$kc" >> "$GITHUB_ENV"
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"

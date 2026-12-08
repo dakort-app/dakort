@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { Composer, type FilesIn } from './Composer'
-import { Mark } from './mark'
 import { PermissionCard } from './PermissionCard'
 import { showing, useStore } from './store'
 import { Transcript, WaitingPrompt } from './Transcript'
@@ -70,11 +69,10 @@ export function SessionView({ id, session, folder, onStarted }: Props) {
           ))}
           {!pendingNew.length && (
             <div className="center new-session">
-              <Mark className="new-session-mark" />
               <div className="new-session-title" title={folder}>
                 New session in {folder.split(/[\\/]/).filter(Boolean).pop() || folder}
               </div>
-              <div className="new-session-hint">Pick a model below and say what to do.</div>
+              <div className="new-session-hint">Type / for commands, or drop in files.</div>
             </div>
           )}
         </div>

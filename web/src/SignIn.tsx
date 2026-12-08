@@ -17,7 +17,10 @@ import { Input } from '@/components/ui/input'
 // is: it is often a command, "claude: executable file not found").
 const why = (m: string) => (/no sign-in going/i.test(m) ? 'There was no sign-in in progress.' : m.replace(/\.?$/, '.'))
 
-export function SignIn({ cli }: { cli: 'claude' | 'codex' }) {
+// sendAgain sends the failed message again (absent when it had images or
+// is not the latest): once the sign-in here finishes it goes by itself, and
+// before that a Send again button covers a sign-in done some other way.
+export function SignIn({ cli, sendAgain }: { cli: 'claude' | 'codex'; sendAgain?: () => void }) {
   const who = cli === 'codex' ? 'Codex' : 'Claude'
   const [st, setSt] = useState<SignInState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -87,8 +90,24 @@ export function SignIn({ cli }: { cli: 'claude' | 'codex' }) {
     return () => clearInterval(t)
   }, [waiting, cli])
 
-  if (st?.state === 'done') {
-    return <div className="notice signin" {...track}>Signed in. Send your message again.</div>
+  // Signed in through this card: the message goes again, once. The ref
+  // holds the latest sendAgain, so a re-render does not send it twice.
+  const again = useRef(sendAgain)
+  again.current = sendAgain
+  const sent = useRef(false)
+  const done = st?.state === 'done'
+  useEffect(() => {
+    if (!done || sent.current || !again.current) return
+    sent.current = true
+    again.current()
+  }, [done])
+
+  if (done) {
+    return (
+      <div className="notice signin" role="status" {...track}>
+        {sendAgain || sent.current ? 'Signed in. Sending your message again…' : 'Signed in. Send your message again.'}
+      </div>
+    )
   }
   // A neutral card: only the headline's triangle carries the warning.
   const head = (
@@ -123,6 +142,11 @@ export function SignIn({ cli }: { cli: 'claude' | 'codex' }) {
           <Button variant="default" size="sm" onClick={() => !busy && start()} aria-disabled={busy || undefined} autoFocus={!!err && errKind === 'code'}>
             {busy ? 'Starting…' : st || err ? 'Try again' : 'Sign in'}
           </Button>
+          {sendAgain && (
+            <Button variant="outline" size="sm" onClick={sendAgain} title="Signed in some other way, such as in a terminal">
+              Send again
+            </Button>
+          )}
         </div>
         <div className="signin-alt">
           Or, in a terminal on the computer, run <code>{cli}</code> once and sign in there.

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,11 @@ func TestUIDir(t *testing.T) {
 	tmp := filepath.Join(root, "next")
 	os.Symlink(build("b", "<p>app</p>", "b.js"), tmp)
 	if err := os.Rename(tmp, link); err != nil {
+		// Windows will not rename a link over another one, so the
+		// one-rename deploy is a Unix move only.
+		if runtime.GOOS == "windows" {
+			t.Skip("no link-over-link rename here:", err)
+		}
 		t.Fatal(err)
 	}
 	select {

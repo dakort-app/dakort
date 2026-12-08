@@ -22,8 +22,8 @@ https://github.com/user-attachments/assets/21e12b3c-fab9-4497-bc62-df7b73bf01f6
 <p align="center">
   <a href="#install"><strong>Install</strong></a> ·
   <a href="https://dakort-app.github.io/">Website</a> ·
-  <a href="#why-dakort">Why Dakort</a> ·
   <a href="#how-it-compares">How it compares</a> ·
+  <a href="#why-dakort">Why Dakort</a> ·
   <a href="docs/install.md">Install guide</a> ·
   <a href="docs/faq.md">FAQ</a> ·
   <a href="https://github.com/dakort-app/dakort/discussions">Discussions</a>
@@ -38,6 +38,58 @@ https://github.com/user-attachments/assets/21e12b3c-fab9-4497-bc62-df7b73bf01f6
 We usually have four projects open with three or four agent sessions each.
 In a terminal that's a dozen windows, and none of them says which agent
 just finished. Dakort puts them in the browser instead.
+
+## How it compares
+
+| | **Dakort** | [T3 Code](https://github.com/pingdotgg/t3code) | [CloudCLI](https://github.com/siteboon/claudecodeui) | [Verre](https://github.com/EveningStudy/verre) | Claude & Codex apps |
+|:--|:-:|:-:|:-:|:-:|:-:|
+| **Install** | | | | | |
+| One binary under 20 MB, no Node or Electron | ✅ | ❌ | ❌ | ✅ | ❌ |
+| Runs in the browser you already have open | ✅ | ✅ | ✅ | ✅ | ❌ |
+| macOS, Windows and Linux | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Open source | ✅ | ✅ | ✅ | ✅ | ❌ |
+| No telemetry | ✅ | ❌ | ➖ | ➖ | ❌ |
+| **Sessions** | | | | | |
+| Claude Code and Codex in one place | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Sessions you started in a terminal, live both ways | ✅ | 🟡 | 🟡 | 🟡 | 🟡 |
+| Built-in terminals | ✅ | ✅ | ✅ | ❌ | 🟡 |
+| 10+ other agents (Cursor, Gemini, OpenCode...) | ❌ | ✅ | ❌ | ✅ | ❌ |
+| **Files** | | | | | |
+| File tree and editor beside the chat | ✅ | ✅ | ✅ | ❌ | ➖ |
+| Diffs of what the agent changed | ✅ | ✅ | ✅ | ✅ | ✅ |
+| PDF viewer | ✅ | ✅ | ➖ | ❌ | ➖ |
+| LaTeX PDF: click it to jump to the source line (SyncTeX) | ✅ | ❌ | ➖ | ❌ | ❌ |
+| Word and Excel files, rendered | ✅ | 🟡 | ➖ | ❌ | ➖ |
+| Commit and push from the app | ❌ | ✅ | ✅ | ❌ | ✅ |
+| **Phone** | | | | | |
+| Your phone, over your own network (no relay) | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Native iOS and Android apps | ❌ | ✅ | 🟡 | ❌ | ✅ |
+| Push notifications | ❌ | ✅ | ➖ | ➖ | ✅ |
+
+✅ yes · 🟡 partly · ❌ no · ➖ not in their docs. Downloads: Dakort 6 MB,
+Verre 5 to 17 MB, T3 Code 132 to 171 MB. Checked December 2026 against each
+project's README and docs. Corrections welcome in
+[Discussions](https://github.com/dakort-app/dakort/discussions).
+
+## Install
+
+```sh
+# macOS
+brew install dakort-app/tap/dakort && dakort setup
+
+# Windows (Scoop)
+scoop bucket add dakort https://github.com/dakort-app/scoop-bucket
+scoop install dakort; dakort setup
+
+# Linux: a .deb, .rpm or .tar.gz from the release page, then
+dakort setup
+```
+
+You need [Claude Code](https://code.claude.com/docs/en/setup) or
+[Codex](https://github.com/openai/codex) installed and signed in.
+`dakort setup` starts Dakort when you log in and opens it in your browser,
+already logged in. The [install guide](docs/install.md) covers each system,
+your phone, updates and uninstalling.
 
 ## Why Dakort
 
@@ -92,44 +144,6 @@ updates on every recompile and SyncTeX works both ways. ⌘-click the PDF
 <p align="center">
   <img src="docs/demo-latex.gif" width="860" alt="Claude fixes two typos in a .tex file and recompiles; the PDF beside it updates, then a ⌘-click in the PDF opens main.tex at that line">
 </p>
-
-## How it compares
-
-| | **Dakort** | T3 Code | Verre | CloudCLI | Claude Desktop, Codex app |
-|---|---|---|---|---|---|
-| What you install | One Go binary, 6 MB | Electron app, 226 MB (Mac) | Rust app, about 14 MB, on the system WebView | Node.js server | Electron apps, up to about 500 MB |
-| Where it runs | The browser you have open | Its own window | Its own window | A browser | Their own windows |
-| Terminal sessions | Live, both ways | Imported once | Listed from the CLIs | Read from history | Claude Desktop imports them after the terminal closes |
-| Files beside the agent | Code, PDF with SyncTeX, Word, Excel, CSV, images | Not listed | Diffs | Not listed | Not listed |
-| Phone | Same page over Tailscale, QR login | Native iOS and Android apps | Pairs over Tailscale or LAN | Responsive web page | Through Anthropic's or OpenAI's relay |
-| Account | None | Needed for its relay | None found | None to self-host | Your Claude or ChatGPT account |
-| Agents | Claude Code, Codex | 11+ | 22, plus any ACP agent | Claude Code, Codex, Cursor, OpenCode | One vendor each |
-| License | MIT | MIT | MIT | AGPL-3.0 | Closed |
-
-Where they win: T3 Code has native phone apps with push notifications,
-Verre and T3 Code run many more agents, and the vendors' apps come with
-your plan. "Not listed" means we did not find it in their docs. Checked December
-2026, corrections welcome.
-
-## Install
-
-```sh
-# macOS
-brew install dakort-app/tap/dakort && dakort setup
-
-# Windows (Scoop)
-scoop bucket add dakort https://github.com/dakort-app/scoop-bucket
-scoop install dakort; dakort setup
-
-# Linux: a .deb, .rpm or .tar.gz from the release page, then
-dakort setup
-```
-
-You need [Claude Code](https://code.claude.com/docs/en/setup) or
-[Codex](https://github.com/openai/codex) installed and signed in.
-`dakort setup` starts Dakort when you log in and opens it in your browser,
-already logged in. The [install guide](docs/install.md) covers each system,
-your phone, updates and uninstalling.
 
 ## Also in Dakort
 

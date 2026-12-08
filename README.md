@@ -9,6 +9,8 @@
   One 6 MB Go binary, on your laptop or your phone.
 </p>
 
+https://github.com/user-attachments/assets/21e12b3c-fab9-4497-bc62-df7b73bf01f6
+
 <p align="center">
   <a href="https://github.com/dakort-app/dakort/releases/latest"><img src="https://img.shields.io/github/v/release/dakort-app/dakort?style=flat-square&color=c7f24f&labelColor=14170e" alt="Latest release"></a>
   <a href="https://github.com/dakort-app/dakort/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dakort-app/dakort/ci.yml?branch=main&style=flat-square&labelColor=14170e&label=ci" alt="CI"></a>

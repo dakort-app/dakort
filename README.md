@@ -30,12 +30,6 @@
   <img src="docs/hero.png" width="860" alt="Dakort on a laptop, half light and half dark: a Claude Code session with the file it changed open beside it, and the same session on two phones, dark and light">
 </p>
 
-<p align="center"><strong>No account. No telemetry. MIT.</strong></p>
-
-We run four projects with three or four agents each. In a terminal that
-is a dozen windows. None of them tells you which agent just finished.
-Dakort puts them all in your browser.
-
 ## Install
 
 ```sh

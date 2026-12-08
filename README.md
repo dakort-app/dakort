@@ -5,8 +5,8 @@
 <h3 align="center">Claude Code and Codex in your browser.</h3>
 
 <p align="center">
-  The sessions you already have, in the browser you already have open.<br>
-  Written in Go: a 6 MB download that starts in half a second and idles around 60 MB.
+  Your Claude Code and Codex sessions in your browser.<br>
+  Written in Go. A 6 MB download. Ready in half a second.
 </p>
 
 <p align="center">
@@ -33,9 +33,9 @@
 
 <p align="center"><strong>No account. No telemetry. MIT.</strong></p>
 
-We usually have four projects open with three or four agent sessions each.
-In a terminal that's a dozen windows, and none of them says which agent
-just finished. Dakort puts them in the browser instead.
+We run four projects with three or four agents each. In a terminal that
+is a dozen windows. None of them tells you which agent just finished.
+Dakort puts them all in your browser.
 
 ## Install
 
@@ -53,18 +53,18 @@ dakort setup
 
 You need [Claude Code](https://code.claude.com/docs/en/setup) or
 [Codex](https://github.com/openai/codex) installed and signed in.
-`dakort setup` starts Dakort when you log in and opens it in your browser,
-already logged in. The [install guide](docs/install.md) covers each system,
-your phone, updates and uninstalling.
+`dakort setup` starts Dakort when you log in. Then it opens Dakort in your
+browser. The [install guide](docs/install.md) covers each system, phones,
+updates and uninstalling.
 
 ## Why Dakort
 
-### Written in Go, so it's tiny
+### Written in Go
 
-Dakort is one Go binary with the whole web UI inside. Download 6 MB, start
-it, and it's ready in about half a second. On our machine it serves 16
-projects and 459 sessions in about 60 MB of memory. Nothing else to
-install on macOS, Windows or Linux.
+Dakort is one Go binary with the web UI inside. The download is 6 MB. It
+is ready in about half a second. On our machine it runs 16 projects and
+459 sessions in about 60 MB of memory. You install nothing else on macOS,
+Windows or Linux.
 
 | Download size | |
 |:--|--:|
@@ -76,44 +76,43 @@ install on macOS, Windows or Linux.
 | Paradev, formerly Superset (Electron) | 239 to 275 MB |
 | Codex app (Electron) | 497 MB |
 
-Give a project a browser tab of its own and the tab's icon turns green
-when an agent there finishes, so the tab strip tells you which one to look
-at.
+Each project gets its own browser tab. The tab icon turns green when an
+agent finishes. One look at your tabs tells you what needs you.
 
 <p align="center">
   <img src="docs/demo-tabs.gif" width="860" alt="Three projects open in browser tabs: a prompt in the site project, a switch to another tab, then the site tab's icon turns green when Claude finishes">
 </p>
 
-### The sessions you already have, live
+### Your terminal sessions show up live
 
-Dakort reads the session files Claude Code and Codex already write. Your
-past sessions are there on day one, a session you start in a terminal
-appears while it runs, and one started in Dakort picks up in the terminal
-with `claude --resume`. Uninstall Dakort and every session stays where the
-CLI left it.
+Dakort reads the session files that Claude Code and Codex already write.
+Your past sessions are there on day one. A session you start in a terminal
+shows up while it runs. A session you start in Dakort continues in the
+terminal with `claude --resume`. If you uninstall Dakort, every session
+stays where the CLI left it.
 
 <p align="center">
   <img src="docs/demo-terminal.gif" width="860" alt="claude -p runs in the terminal panel; its session opens as a new tab and streams the edit to wordfreq.py">
 </p>
 
-### Your phone, over your own network
+### Use it from your phone
 
-Scan a QR code and your phone is logged in over
-[Tailscale](https://tailscale.com). It's the same page, so a prompt sent
-from the phone runs on your computer while the laptop shows it streaming.
-There is no Dakort account or server in between. Add the page to your home
-screen and it opens like an app.
+Scan a QR code to log in on your phone over
+[Tailscale](https://tailscale.com). Your phone shows the same page. A
+prompt you send from the phone runs on your computer. Your laptop shows
+the reply as it streams. No Dakort account or server sits in between. Add
+the page to your home screen and it opens like an app.
 
 <p align="center">
   <img src="docs/demo-phone.gif" width="860" alt="Dakort added to an iPhone Home Screen from Safari, opened from its icon, and a prompt sent from it; the reply streams on the phone and on the laptop beside it">
 </p>
 
-### PDFs, Word and Excel beside the agent
+### Open PDFs, Word and Excel next to the chat
 
-Any file the agent writes can sit beside the chat and re-render as it
-changes: code, PDF, Word, Excel, CSV, images and video. For LaTeX, the PDF
-updates on every recompile and SyncTeX works both ways. ⌘-click the PDF
-(Ctrl+click on Windows and Linux) and the source opens at that line.
+Open any file the agent writes next to the chat. Dakort shows code, PDF,
+Word, Excel, CSV, images and video. The view updates when the file
+changes. For LaTeX, the PDF updates on every recompile. ⌘-click the PDF
+(Ctrl+click on Windows and Linux) to open the source at that line.
 
 <p align="center">
   <img src="docs/demo-latex.gif" width="860" alt="Claude fixes two typos in a .tex file and recompiles; the PDF beside it updates, then a ⌘-click in the PDF opens main.tex at that line">
@@ -143,59 +142,61 @@ updates on every recompile and SyncTeX works both ways. ⌘-click the PDF
 | LaTeX PDF with click-to-source (SyncTeX) | ✅ | ❌ | ➖ | ➖ | ➖ | ➖ | ❌ |
 | Word and Excel, rendered | ✅ | 🟡 | ➖ | ➖ | ➖ | ➖ | ➖ |
 
-✅ yes · 🟡 partly · ❌ no · ➖ not in their docs. Checked December 2026
-against each project's README, docs and latest release. Something wrong? Tell us in
-[Discussions](https://github.com/dakort-app/dakort/discussions) and we'll fix it.
+✅ yes · 🟡 partly · ❌ no · ➖ not in their docs. We checked each
+project's README, docs and latest release in December 2026. See a mistake?
+Tell us in [Discussions](https://github.com/dakort-app/dakort/discussions)
+and we will fix it.
 
 ## Also in Dakort
 
-- **Your plan.** Each message runs your own `claude` or `codex` for one
-  turn, signed in as you.
-- **Model, effort and permission mode** per session, and permission
-  requests as Allow and Deny cards.
-- **A code editor** with find, and an explorer that colours changed files.
-- **Context and cache.** A meter shows how full each session is and how
-  long its prompt cache stays warm. Big idle sessions are compacted before
-  the cache expires.
-- **Changes.** Each repository's branch, what isn't pushed yet, and every
-  file's diff, read only.
-- **Terminals** in a panel that keeps them running while it's hidden or the
-  page reloads.
-- **Split view** for two sessions, or a session and a file.
-- **The composer** takes slash commands and pasted images, and queues
-  messages while the agent works.
+- **Your plan.** Each message runs your own `claude` or `codex`. It uses
+  your own sign-in.
+- **Per-session settings.** Pick the model, effort and permission mode.
+  Permission requests show as Allow and Deny cards.
+- **Code editor.** It has find. The explorer colours the files that changed.
+- **Context meter.** See how full each session is. See how long its prompt
+  cache stays warm. Dakort compacts big idle sessions before the cache
+  expires.
+- **Changes.** See each repository's branch, what is not pushed yet and the
+  diff of every file.
+- **Terminals.** They keep running when the panel is hidden or the page
+  reloads.
+- **Split view.** Show two sessions side by side, or a session and a file.
+- **Composer.** Use slash commands and paste images. Queue messages while
+  the agent works.
 - **Light and dark themes.**
 
 ## How it works
 
-- Dakort reads the session files Claude Code and Codex keep, and watches
-  them, so a terminal session shows as it goes.
-- Each message runs the CLI for one turn in the project's folder
-  (`claude -p --resume`, or Codex's app-server) and streams the result.
-- It listens only on this computer and your Tailscale addresses. It has
-  no telemetry and no account. Its own outward requests are a check of
-  GitHub releases every six hours and, when you run setup or press
-  Update, the Claude and Codex installers from Anthropic and OpenAI.
+- Dakort reads and watches the session files that Claude Code and Codex
+  keep. That is how a terminal session shows up as it runs.
+- Each message runs the CLI for one turn in the project folder. For Claude
+  that is `claude -p --resume`. For Codex it is the app-server. Dakort
+  streams the result to the page.
+- It listens only on this computer and your Tailscale addresses. It has no
+  telemetry and no account. It checks GitHub for a new release every six
+  hours. When you run setup or press Update, it downloads the Claude and
+  Codex installers from Anthropic and OpenAI. It makes no other requests.
 
-The agents run on your computer, so it has to stay on while you work from
-your phone. Dakort supports Claude Code and Codex. On a phone it's a web
-page, so there are no push notifications.
+The agents run on your computer. Keep it on while you work from your
+phone. On a phone Dakort is a web page, so it can't send push
+notifications.
 
-**How it's built:** Dakort is written with Claude Code and Codex, mostly
+**How it's built:** We write Dakort with Claude Code and Codex, mostly
 inside Dakort itself. Its two maintainers review and test every change.
 
-**Status:** early and moving fast. A new release lands every few days, and
-Dakort installs it by itself once nothing is running.
+**Status:** early and moving fast. A new release comes out every few days.
+Dakort installs it by itself when no agent is running.
 
 ## Community
 
 - **Questions, setups, ideas:** [Discussions](https://github.com/dakort-app/dakort/discussions)
 - **Bugs:** [Issues](https://github.com/dakort-app/dakort/issues/new/choose)
-- **Pull requests:** welcome, see [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Pull requests:** welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
-If Dakort saves you a few windows, a star helps other people find it.
+If Dakort saves you a few windows, star it. Stars help other people find it.
 
-Dakort is an independent project, not affiliated with Anthropic or OpenAI.
+Dakort is an independent project. It has no tie to Anthropic or OpenAI.
 Claude Code and Codex are their trademarks.
 
 ## License

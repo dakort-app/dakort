@@ -2,11 +2,10 @@
   <img src="docs/brand/banner.png" width="860" alt="Dakort">
 </p>
 
-<h3 align="center">Claude Code and Codex in your browser.</h3>
+<h3 align="center">An ultra-lightweight agent workspace for the browser written in Go</h3>
 
 <p align="center">
-  Your Claude Code and Codex sessions in your browser.<br>
-  Written in Go. A 6 MB download. Ready in half a second.
+  For Claude Code and Codex. A 6 MB download. Ready in half a second.
 </p>
 
 <p align="center">

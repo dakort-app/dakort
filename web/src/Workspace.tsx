@@ -516,12 +516,13 @@ export function Workspace({ folder }: { folder: string }) {
   const menuRows = () => Array.from(tabMenu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])
   // closeMenu shuts it; if the focus was in it, the tab gets it back (once
   // a pick has had its say: Rename's field keeps it, a closed tab has none).
+  const menuFocus = useRef(0)
   const closeMenu = () => {
     const id = menu?.id
     const inside = !!tabMenu.current?.contains(document.activeElement)
     setMenu(null)
     if (inside && id)
-      requestAnimationFrame(() => {
+      menuFocus.current = requestAnimationFrame(() => {
         const a = document.activeElement
         if (!a || a === document.body) document.querySelector<HTMLElement>(`[data-tab="${CSS.escape(id)}"]`)?.focus()
       })
@@ -561,8 +562,15 @@ export function Workspace({ folder }: { folder: string }) {
     return () => clearTimeout(t)
   }, [renameError])
   const canRename = (id: string) => !id.startsWith(FILE) && id !== NEW && byId.has(id)
-  const startRename = (id: string) => {
+  // Started from the keyboard (F2, or the menu's item by Enter), the focus
+  // goes back to the tab when the field closes, ring and all. Started with
+  // the pointer it just leaves: a ring round the tab read as a stray green
+  // border (2026-12-10).
+  const renameByKey = useRef(false)
+  const startRename = (id: string, byKey = false) => {
     clearTimeout(press.current)
+    renameByKey.current = byKey
+    cancelAnimationFrame(menuFocus.current) // the menu's hand-back would land on the tab once the field closes
     if (canRename(id)) setRenaming(id)
   }
   const rename = async (id: string, value: string) => {
@@ -672,7 +680,7 @@ export function Workspace({ folder }: { folder: string }) {
                   } else if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault()
                     select(id)
-                  } else if (e.key === 'F2') startRename(id)
+                  } else if (e.key === 'F2') startRename(id, true)
                   else if (e.key === 'Delete') closeTab(id)
                   else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                     e.preventDefault()
@@ -699,11 +707,11 @@ export function Workspace({ folder }: { folder: string }) {
                     onClick={(e) => e.stopPropagation()}
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter' && e.key !== 'Escape') return
-                      // The focus goes back to the tab, not to the page.
+                      // From the keyboard the focus goes back to the tab (renameByKey).
                       const tab = e.currentTarget.closest<HTMLElement>('[role="tab"]')
                       if (e.key === 'Enter') rename(id, e.currentTarget.value)
                       else setRenaming('')
-                      requestAnimationFrame(() => tab?.focus({ preventScroll: true }))
+                      if (renameByKey.current) requestAnimationFrame(() => tab?.focus({ preventScroll: true }))
                     }}
                     onBlur={() => setRenaming('')}
                   />
@@ -823,7 +831,7 @@ export function Workspace({ folder }: { folder: string }) {
           <aside className="panel explorer-panel">
             {/* The mark heads the activity bar on a laptop; the phone's
                 sheet has none, so it keeps its own line. */}
-            {!isWide && <Brand />}
+            {!isWide && <Brand onHide={() => setFiles(false)} />}
             <FolderList current={folder} />
             {/* The explorer's header, as VS Code's view headers: the view's
                 name, its actions as small icons on the right, under the
@@ -1167,7 +1175,7 @@ export function Workspace({ folder }: { folder: string }) {
                 {tabLabel(menu.id)}
               </div>
               {canRename(menu.id) && (
-                <button className={menuItem} role="menuitem" tabIndex={-1} onClick={() => (closeMenu(), startRename(menu.id))}>
+                <button className={menuItem} role="menuitem" tabIndex={-1} onClick={(e) => (closeMenu(), startRename(menu.id, e.detail === 0))}>
                   <PencilIcon />
                   <span className="grow">Rename</span>
                   <kbd className={menuShortcut} aria-hidden="true">

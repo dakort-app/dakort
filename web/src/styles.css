@@ -874,9 +874,10 @@ textarea {
     color: var(--text);
   }
 }
-/* Under the pointer an inactive tab shows a patch 2 px in from the
-   bar's top and floor and 4 px in from its sides (so it never meets the
-   tab beside it, the one in use included), drawn behind its content (the tab isolates, so the patch
+/* Under the pointer an inactive tab shows a patch 4 px from the
+   bar's top, its bottom line and the tab's sides alike (so it never meets the tab beside
+   it, the one in use included, and the gap reads the same all round,
+   2026-12-11), drawn behind its content (the tab isolates, so the patch
    sits over the bar and under the title): the tab keeps its size, so its
    title and icon do not move. */
 .tab {
@@ -887,7 +888,8 @@ textarea {
     content: '';
     position: absolute;
     z-index: -1;
-    inset: var(--sp-half) var(--sp-1);
+    /* The tab's foot is the bar's 1 px line, so 1 px more below. */
+    inset: calc(var(--sp-1) - 1px) var(--sp-1) calc(var(--sp-1) + 1px);
     border-radius: var(--r-md);
     background: var(--hover);
   }
@@ -914,7 +916,7 @@ textarea {
 /* Every tab keeps a 20 px slot for its × after the title (VS Code's
    tabs), shown on the active tab and under the pointer: the × never
    covers the title, and a tab does not change width as it shows. Inside
-   the hover patch the × has 6 px on every side and the icon 8 px, so
+   the hover patch the × has 6 px to its end and the icon 8 px, so
    every tab, in use or not, has the same 12 px before its icon and 10 px
    after its ×. */
 @media (pointer: fine) {
@@ -1334,6 +1336,9 @@ html.tab-dragging .tabs-row .tab {
   font-weight: 600;
   letter-spacing: 0.01em;
   user-select: none;
+}
+.brand-hide {
+  margin-left: auto;
 }
 .brand-mark {
   flex: none;
@@ -2654,6 +2659,36 @@ button[data-tip] {
   flex-wrap: wrap;
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
+}
+/* The chips float over the end of the conversation (2026-12-09:
+   the band behind them hid the last lines). The transcript's end
+   grows by a chip row so its last line can still scroll clear. A short
+   window keeps them in the capped stack, an approval card keeps them in
+   flow so they never cover it. */
+@media (min-height: 561px) {
+  .session:not(:has(> .permission)) .composer .tasks {
+    position: absolute;
+    bottom: 100%;
+    inset-inline: var(--sp-3);
+    z-index: 1;
+    max-width: var(--column);
+    margin: 0 auto var(--sp-2);
+    pointer-events: none;
+  }
+  .session:not(:has(> .permission)) .composer .task {
+    pointer-events: auto;
+  }
+  .session:not(:has(> .permission)):has(.composer .tasks) .transcript {
+    padding-bottom: calc(var(--sp-4) + var(--ctl-lg) + var(--sp-2));
+  }
+}
+@media (min-height: 561px) and (pointer: fine) {
+  .session:not(:has(> .permission)) .composer .tasks {
+    inset-inline: var(--sp-4);
+  }
+  .session:not(:has(> .permission)):has(.composer .tasks) .transcript {
+    padding-bottom: calc(var(--sp-4) + var(--ctl) + var(--sp-2));
+  }
 }
 .task {
   display: inline-flex;

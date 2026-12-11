@@ -408,7 +408,7 @@ test('a missing CLI is named with its install command', async ({ page }) => {
 test('an effort and Chrome pick survive a reload', async ({ page }) => {
   await openSession(page, (l) => l.filter((x) => x.provider !== 'codex' && !x.heldBy && x.size > 50_000).sort((a, b) => a.size - b.size)[0])
   // Effort is a compact menu on its row: its button says the pick.
-  const effort = page.locator('.picker-panel .picker-page.on .effort-select')
+  const effort = page.locator('.picker-panel .picker-page.on .effort-select[aria-label^="Effort:"]')
   const pickEffort = async (name: string) => {
     await effort.click()
     // (Default's row also names what it stands for: "Default High".)
@@ -552,7 +552,7 @@ test('the model menu turns between Claude and Codex', async ({ page }, info) => 
   await expect(m.shown.locator('[role=option][aria-selected=true]')).toHaveCount(1)
   // The session's settings, all in this panel: Effort as a compact menu
   // on its row, Chrome; no Ultracode (review of 2026-11-24).
-  await expect(m.shown.locator('.effort-select')).toHaveText('Default')
+  await expect(m.shown.locator('.effort-select[aria-label^="Effort:"]')).toHaveText('Default')
   await expect(m.shown.getByRole('switch', { name: 'Chrome', exact: true })).toBeVisible()
   await expect(m.shown.getByRole('switch', { name: 'Ultracode' })).toHaveCount(0)
   await expect(m.shown.getByRole('switch', { name: 'Compact when idle' })).toHaveCount(0) // nothing to compact yet
@@ -568,7 +568,7 @@ test('the model menu turns between Claude and Codex', async ({ page }, info) => 
   await expect(m.tab('codex')).toHaveAttribute('aria-selected', 'true')
   await expect(m.page('claude')).toBeHidden()
   await expect(m.shown).toHaveAttribute('data-agent', 'codex')
-  if (cfg.codex?.models.length) await expect(m.shown.locator('.effort-select')).toHaveCount(1)
+  if (cfg.codex?.models.length) await expect(m.shown.locator('.effort-select[aria-label^="Effort:"]')).toHaveCount(1)
   await expect(m.shown.getByRole('switch')).toHaveCount(0)
   await expect(m.chip).toHaveText(before!)
   // No shift: the switch stays put and the panel keeps its height, at
@@ -757,7 +757,7 @@ test('a session with history offers only its own agent', async ({ page }, info) 
   // tips), every caption on one line at this width.
   const effort = m.shown.locator('.picker-row.static').first()
   await expect(effort.locator('.row-label')).toHaveText('Effort')
-  await m.shown.locator('.effort-select').click()
+  await m.shown.locator('.effort-select[aria-label^="Effort:"]').click()
   await expect(page.getByRole('menuitemradio')).toHaveText([/^Default/, 'Low', 'Medium', 'High', 'XHigh', 'Max'])
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
@@ -886,9 +886,9 @@ test('a Codex model in an empty session switches it to Codex', async ({ page }) 
   await expect(m.chip).toContainText(target.label)
   await expect(m.shown).toHaveAttribute('data-agent', 'codex')
   await expect(m.shown.locator('[role=option][aria-selected=true]')).toContainText(target.label)
-  await expect(m.shown.locator('.effort-select')).toHaveCount(1)
+  await expect(m.shown.locator('.effort-select[aria-label^="Effort:"]')).toHaveCount(1)
   await expect(m.shown.getByRole('switch')).toHaveCount(0) // Chrome is Claude's
-  await expect(page.locator('.composer textarea')).toHaveAttribute('placeholder', 'Start a new session in this project')
+  await expect(page.locator('.composer textarea')).toHaveAttribute('placeholder', 'Ask Codex anything')
   await page.keyboard.press('Escape')
   await m.chip.click()
   await expect(m.shown).toHaveAttribute('data-agent', 'codex')
@@ -1816,4 +1816,66 @@ test('tool runs, diffs, code blocks and approvals are full size', async ({ page 
   await play({ type: 'permissionDone', session: s.id, requestId: 'madetest-perm' })
   await play({ type: 'turn', session: s.id, state: 'done' })
   await page.unroute(tail)
+})
+
+// Away to another tab and back (2026-12-09: both came back at the end):
+// a conversation read up the page has that line where it was, and a long
+// draft its caret and view. Nothing is sent.
+test('a tab switch keeps the place in the conversation and the draft', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'tabs are switched by a swipe on a phone')
+  const sends = await noSends(page)
+  const s = await openSession(page, quiet)
+  const at = (i: number) => new Date(Date.now() - (60 - i) * 60_000).toISOString()
+  const rows: object[] = []
+  const row = (uuid: string, role: string, text: string) => ({ offset: rows.length * 100, end: rows.length * 100 + 100, time: at(rows.length), uuid, role, blocks: [{ type: 'text', text }] })
+  for (let i = 0; i < 20; i++) {
+    rows.push(row(`madetest-tp${i}`, 'user', `madetest question ${i}`))
+    rows.push(row(`madetest-ta${i}`, 'assistant', `Answer ${i}. ` + 'Words to wrap. '.repeat(30)))
+  }
+  const end = rows.length * 100
+  let tails = 0
+  await page.route(new RegExp(`/api/sessions/${s.id}/rows`), (route) => {
+    const u = new URL(route.request().url())
+    if (u.searchParams.has('after')) return route.fulfill({ json: { rows: [], next: end } })
+    tails++
+    return route.fulfill({ json: { rows, atStart: true, next: end } })
+  })
+  await seedTabs(page, s.folder!, { ids: [s.id, 'new'], active: s.id })
+  await page.reload()
+  const box = page.locator('.transcript')
+  await box.locator('[data-key="madetest-tp19"]').waitFor()
+
+  // Read up the page: question 8 near the top of the view.
+  await box.evaluate((el) => {
+    el.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+    const q = el.querySelector<HTMLElement>('[data-key="madetest-tp8"]')!
+    el.scrollTop += q.getBoundingClientRect().top - el.getBoundingClientRect().top - 30
+  })
+  await page.waitForTimeout(300)
+  const where = () => box.evaluate((el) => Math.round(el.querySelector('[data-key="madetest-tp8"]')!.getBoundingClientRect().top - el.getBoundingClientRect().top))
+  const read = await where()
+  expect(read).toBeGreaterThan(0)
+  expect(read).toBeLessThan(100)
+
+  // A long draft, its caret 30 lines in and the view on it.
+  const draft = page.locator('.composer textarea')
+  await draft.fill(Array.from({ length: 80 }, (_, i) => `madetest draft line ${i}`).join('\n'))
+  await page.keyboard.press('Control+Home')
+  for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown')
+  const spot = () => draft.evaluate((el: HTMLTextAreaElement) => ({ caret: el.selectionStart, top: Math.round(el.scrollTop) }))
+  const was = await spot()
+  expect(was.caret).toBeGreaterThan(0)
+  expect(was.top).toBeGreaterThan(0)
+
+  // Away and back.
+  await page.locator('[data-tab="new"]').click()
+  await expect(page.locator('.tab.active')).toHaveAttribute('data-tab', 'new')
+  await page.locator(`[data-tab="${s.id}"]`).click()
+  await box.locator('[data-key="madetest-tp8"]').waitFor()
+  await page.waitForTimeout(300)
+  expect(Math.abs((await where()) - read), 'question 8 where it was').toBeLessThanOrEqual(2)
+  expect(await spot()).toEqual(was)
+  expect(tails, 'the rows came from memory, not a fresh tail').toBe(1)
+  await draft.fill('')
+  expect(sends).toEqual([])
 })

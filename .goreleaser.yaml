@@ -66,7 +66,7 @@ homebrew_casks:
     directory: Casks
     skip_upload: auto # a release candidate stays off the tap
     homepage: https://github.com/dakort-app/dakort
-    description: All your Claude Code and Codex projects in one light window, with the files beside the agent
+    description: An ultra-lightweight agent workspace for the browser written in Go
     license: MIT
     binaries: [dakort]
     # No Developer ID signature, so macOS would refuse a quarantined copy.
@@ -88,7 +88,7 @@ scoops:
       token: "{{ .Env.TAP_TOKEN }}"
     skip_upload: auto # a release candidate stays off the bucket
     homepage: https://github.com/dakort-app/dakort
-    description: All your Claude Code and Codex projects in one light window, with the files beside the agent
+    description: An ultra-lightweight agent workspace for the browser written in Go
     license: MIT
 
 nfpms:
@@ -96,7 +96,7 @@ nfpms:
     vendor: The Dakort Authors
     maintainer: The Dakort Authors <dakort-app@users.noreply.github.com>
     homepage: https://github.com/dakort-app/dakort
-    description: Claude Code and Codex on your phone, with your real sessions
+    description: An ultra-lightweight agent workspace for the browser written in Go
     license: MIT
     formats: [deb, rpm]
     bindir: /usr/bin

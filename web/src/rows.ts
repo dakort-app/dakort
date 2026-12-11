@@ -104,6 +104,27 @@ export function taskNews(r: Row): { text: string; tasks: TaskNews[] } | undefine
   return { text: lines.join('\n') || 'Background task', tasks }
 }
 
+// peerNews is a message from another agent, which wakes the model as task
+// news does: the CLI (2.1.339) writes a background agent's hand-back of its
+// report, and any session's message, as a meta user row "Another Claude
+// session sent a message: <agent-message from=…>" (2026-12-09: skipped as
+// meta, the answer to it ran on as the turn before, and the real answer to
+// the prompt folded into that turn's steps). The bubble names the agent by
+// its launch's description, else by its report's first line.
+export function peerNews(r: Row, agents: Map<string, string> = new Map()): { text: string; tasks: TaskNews[] } | undefined {
+  if (r.role !== 'user') return undefined
+  const t = rowText(r).trim()
+  const m = /^(?:Another Claude session sent a message:\s*)?<agent-message from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/agent-message>|$)/.exec(t)
+  if (!m) return undefined
+  const [, from, body] = m
+  const handback = body.includes('[Subagent hand-back]')
+  const report = handback ? (body.split(/The report follows:\s*\n/)[1] ?? '') : body
+  const first = report.split('\n').map((l) => l.trim()).find(Boolean) ?? ''
+  const name = agents.get(from) || (first.length > 80 ? first.slice(0, 79).trimEnd() + '…' : first) || 'Background agent'
+  const label = handback ? 'Background agent finished' : 'Message from another session'
+  return { text: `${label}: ${name}`, tasks: [{ label, name, detail: '' }] }
+}
+
 // commandText is a slash command the person ran, as typed ("/context",
 // "/goal ship it"): the CLI records it as <command-name>/x</command-name>
 // ... <command-args>…</command-args> in a user row. Empty for other rows.
@@ -134,6 +155,19 @@ export function group(rows: Row[]): Item[] {
   for (const r of rows) {
     if (r.role !== 'user') continue
     for (const b of r.blocks ?? []) if (b.type === 'tool_result' && b.id) results.set(b.id, b)
+  }
+
+  // Background agents by their id, as their launch's result names it, for
+  // the name on their hand-back's bubble: what the call said they do.
+  const agents = new Map<string, string>()
+  for (const r of rows) {
+    if (r.role !== 'assistant') continue
+    for (const b of r.blocks ?? []) {
+      const d = (b.input as { description?: unknown } | undefined)?.description
+      if (b.type !== 'tool_use' || !b.id || typeof d !== 'string') continue
+      const id = /\bagentId:\s*([\w-]+)/.exec(resultText(results.get(b.id)))?.[1]
+      if (id) agents.set(id, d)
+    }
   }
 
   const items: Item[] = []
@@ -207,6 +241,11 @@ export function group(rows: Row[]): Item[] {
         return
       }
       push({ kind: 'notice', key: r.uuid, first: i, last: i, time: r.time, tone: 'divider', text: 'Summary of the earlier conversation', detail })
+      return
+    }
+    const peer = peerNews(r, agents)
+    if (peer) {
+      push({ kind: 'notice', key: r.uuid, first: i, last: i, time: r.time, tone: 'task', text: peer.text, tasks: peer.tasks })
       return
     }
     if (r.meta) return

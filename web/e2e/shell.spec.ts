@@ -58,7 +58,7 @@ test('home opens a folder; the folder list opens another', async ({ page }, info
   if (info.project.name !== 'desktop') expect((await page.locator('.sheet').boundingBox())!.height).toBeCloseTo(tall, 0) // the sheet rises in: a fraction of a pixel
   await page.getByPlaceholder('Filter recent projects').fill('')
   // Browse: each folder with its icon, sortable by name or by last change.
-  await page.getByRole('button', { name: 'Browse…' }).click()
+  await page.getByRole('button', { name: 'Browse folders' }).click()
   await page.locator('.browse-dir .folder-icon').first().waitFor()
   // Into a folder and up again, by the breadcrumb's step before the last.
   const path = page.locator('.sheet .crumbs')
@@ -166,14 +166,14 @@ test('the theme button switches light and dark', async ({ page }, info) => {
   const theme = () => page.evaluate(() => document.documentElement.dataset.theme)
   const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--panel').trim())
   expect(await theme()).toBe('light')
-  // The settings menu holds the Dark mode switch (the gear at the tab
-  // bar's end on a laptop, Settings at the phone drawer's foot): the
-  // setting itself, its state on the control.
+  // The Settings sheet holds the Dark mode switch (the gear at the
+  // activity bar's end on a laptop, Settings at the phone drawer's foot):
+  // the setting itself, its state on the control.
   const settings = () =>
     info.project.name === 'desktop'
       ? page.getByRole('button', { name: 'Settings', exact: true }).click()
       : page.locator('.drawer-foot').getByRole('button', { name: 'Settings' }).click()
-  const dark = page.getByRole('menuitemcheckbox', { name: 'Dark mode' })
+  const dark = page.getByRole('switch', { name: 'Dark mode' })
   await settings()
   await dark.click()
   expect(await theme()).toBe('dark')
@@ -693,17 +693,18 @@ test('the tab says running, then done, and goes quiet once seen', async ({ page 
 // of a newer release (a release event; the snapshot after a reconnect
 // too): then the tag and the line to run on the computer, so the phone
 // learns of it without a terminal. The build itself is at the foot of the
-// Open project sheet and at the end of the settings menu, nowhere else.
+// Settings sheet, and not in the Open project sheet.
 test('a newer release is announced under the folder list; the build is in the sheet', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'the explorer is a drawer on a phone')
   await openSession(page, (l) => l[0])
   const play = (ev: object) => page.evaluate((ev) => (window as any).dakort.stream.onEvent(ev), ev)
   await expect(page.locator('.notice.release')).toHaveCount(0)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.locator('.settings-menu')).toContainText(/Dakort \S+$/)
+  await expect(page.locator('.settings-sheet .sheet-version a')).toHaveText(/^Dakort \S+$/)
   await page.keyboard.press('Escape')
+  await expect(page.locator('.sheet')).toHaveCount(0)
   await page.locator('.folder-list').getByRole('button', { name: 'Open project' }).click()
-  await expect(page.locator('.sheet .sheet-version')).toHaveText(/^Dakort \S+$/)
+  await expect(page.locator('.sheet .sheet-version')).toHaveCount(0)
   await page.locator('.sheet-back').click({ position: { x: 4, y: 4 } })
   await expect(page.locator('.sheet')).toHaveCount(0)
   await play({ type: 'release', latest: 'v9.9.9' })
@@ -724,10 +725,10 @@ test('the Claude CLI version from the daily update is in the sheet', async ({ pa
     await route.fulfill({ response: res, json: { ...(await res.json()), cliUpdates: upd } })
   })
   await openSession(page, (l) => l[0])
-  const open = () => page.locator('.folder-list').getByRole('button', { name: 'Open project' }).click()
+  const open = () => page.getByRole('button', { name: 'Settings', exact: true }).click()
   await open()
-  const line = page.locator('.sheet .sheet-version .cli-version').first()
-  const codex = page.locator('.sheet .sheet-version .cli-version').nth(1)
+  const line = page.locator('.settings-sheet .sheet-version .cli-version').first()
+  const codex = page.locator('.settings-sheet .sheet-version .cli-version').nth(1)
   await expect(line).toHaveText('· Claude CLI 2.1.332')
   await expect(line).toHaveAttribute('title', 'Claude Code is up to date (2.1.332) (checked just now)')
   await expect(codex).toHaveText('· Codex CLI 0.163.0')
@@ -759,17 +760,17 @@ test('Update Claude CLI in Settings runs it and says the result', async ({ page 
   })
   await openSession(page, (l) => l[0])
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const item = page.locator('.settings-menu .update-claude')
+  const item = page.locator('.settings-sheet .update-claude')
   await expect(item).toContainText('Update Claude CLI')
   await item.click()
   await expect(item).toContainText('Updating…')
   await expect(item).toContainText('Updated to 2.1.333')
-  await expect(page.locator('.settings-menu')).toBeVisible()
+  await expect(page.locator('.settings-sheet')).toBeVisible()
   expect(asked).toBe(1)
 
   answer = { at: new Date().toISOString(), state: 'failed', said: 'Error: permission denied', command: 'claude update' }
   await item.click()
-  await expect(item.locator('.update-says.failed')).toHaveText('Did not update. Run claude update in a terminal to see why.')
+  await expect(item.locator('.error')).toHaveText('Did not update. Run claude update in a terminal to see why.')
   expect(asked).toBe(2)
 })
 
@@ -791,7 +792,7 @@ test('the projects header fits a narrow sidebar', async ({ page }, info) => {
   await expect(page.getByRole('button', { name: 'Other devices' })).toHaveCount(0) // a menu item now
   if (info.project.name !== 'desktop') {
     await page.locator('.drawer-foot').getByRole('button', { name: 'Settings' }).click()
-    await expect(page.getByRole('menuitem', { name: 'Other devices' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Other devices' })).toBeVisible()
     return
   }
   await expect(page.locator('.drawer-foot')).toHaveCount(0) // no foot on a laptop
@@ -810,7 +811,7 @@ test('the projects header fits a narrow sidebar', async ({ page }, info) => {
   const files = (await page.locator('.files-head').boundingBox())!
   expect(files.height).toBeLessThan(40)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Other devices' }).click()
+  await page.getByRole('button', { name: 'Other devices' }).click()
   await expect(page.locator('.sheet')).toContainText('Other devices')
   // Back to the default width for the checks after this one.
   await page.evaluate(() => localStorage.removeItem('dakort.explorerWidth'))
@@ -844,7 +845,7 @@ test('the devices panel leads with a QR code that logs a device in', async ({ pa
     if (info.project.name !== 'desktop' && (await show.isVisible())) await show.click()
     if (info.project.name === 'desktop') await page.getByRole('button', { name: 'Settings', exact: true }).click()
     else await page.locator('.drawer-foot').getByRole('button', { name: 'Settings' }).click()
-    await page.getByRole('menuitem', { name: 'Other devices' }).click()
+    await page.getByRole('button', { name: 'Other devices' }).click()
     await expect(page.locator('.sheet')).toContainText('Other devices')
   }
   await open()
@@ -897,7 +898,7 @@ test('the devices panel says when it cannot read the addresses', async ({ page }
   if (info.project.name !== 'desktop' && (await show.isVisible())) await show.click()
   if (info.project.name === 'desktop') await page.getByRole('button', { name: 'Settings', exact: true }).click()
   else await page.locator('.drawer-foot').getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('menuitem', { name: 'Other devices' }).click()
+  await page.getByRole('button', { name: 'Other devices' }).click()
   const sheet = page.locator('.sheet')
   const alert = sheet.getByRole('alert')
   await expect(alert).toContainText("Could not read this computer’s addresses.")
@@ -1320,11 +1321,12 @@ test('the activity bar switches and hides the sidebar', async ({ page }, info) =
   await expect(page.locator('.history[role="dialog"]')).toBeVisible()
   await page.keyboard.press('Escape')
   await bar.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('menuitem', { name: 'Other devices' })).toBeVisible()
-  // Closed with a click elsewhere: closed with Escape, the focus goes
-  // back to the gear, visibly, and its tip shows (as it should).
-  await page.mouse.click(600, 400)
-  await expect(page.getByRole('menuitem', { name: 'Other devices' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Other devices' })).toBeVisible()
+  // Closed with a click on the dimmed page beside the sheet: closed with
+  // Escape, the focus goes back to the gear, visibly, and its tip shows
+  // (as it should).
+  await page.mouse.click(page.viewportSize()!.width - 20, 400)
+  await expect(page.getByRole('button', { name: 'Other devices' })).toHaveCount(0)
   // Its tips sit to the right of the icon, 6 px off.
   await explorer.hover()
   const tip = page.locator('#tip[data-open]')
@@ -1337,6 +1339,19 @@ test('the activity bar switches and hides the sidebar', async ({ page }, info) =
 // home bar included (the page under it is inset from both, simulated
 // here, since the test browser has no insets); the logo and the foot's
 // rows sit on the project rows' icon column and name edge; and the
+// The narrow layout's sheet covers the tab bar's sidebar button, so it
+// has its own on its top line (a laptop window under 900 px wide had no
+// visible way to close it but a click on the dimmed page).
+test('the sidebar sheet has its own hide button', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the narrow layout')
+  await openSession(page, quiet)
+  await page.getByRole('button', { name: 'Show the sidebar', exact: true }).click()
+  const hide = page.locator('.explorer-panel .brand').getByRole('button', { name: 'Hide the sidebar', exact: true })
+  await expect(hide).toBeVisible()
+  await hide.click()
+  await expect(page.locator('.explorer-panel')).toHaveCount(0)
+})
+
 // composer's send is painted inset from the box's corner as + is.
 test('the phone drawer and composer line up with their edges', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'the phone layout')

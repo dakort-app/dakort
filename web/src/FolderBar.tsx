@@ -8,7 +8,7 @@ import { api, HTTPError, postJSON } from './api'
 import { cliLabel, cliSays, refreshConfig, releasesURL, useConfig, type CLI, type CLIUpdate } from './config'
 import { StreamDot } from './Home'
 import { Mark } from './mark'
-import { CloseIcon, CopyIcon, DevicesIcon, FoldWorkIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, TerminalIcon, TrashIcon, UpdateIcon } from './icons'
+import { CloseIcon, CopyIcon, DevicesIcon, FoldWorkIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, SidebarIcon, TerminalIcon, TrashIcon, UpdateIcon } from './icons'
 import { copyText } from './clip'
 import { keepInView } from './PopMenu'
 import { busy, tasksTitle, working } from './live'
@@ -421,12 +421,22 @@ export function FolderList({ current }: { current: string }) {
 }
 
 // Brand is the sidebar's top line: Dakort's mark and name, quiet, as
-// Linear, Cursor and Zed head theirs. On the tab bar's line.
-export function Brand() {
+// Linear, Cursor and Zed head theirs. On the tab bar's line. In the
+// narrow layout's sheet it carries the hide button at its right: the
+// sheet covers the tab bar's, and with a mouse nobody guesses that the
+// dimmed page closes it (a laptop window under 900 px wide).
+export function Brand({ onHide }: { onHide?: () => void }) {
   return (
-    <div className="brand" aria-hidden="true">
+    <div className="brand">
       <Mark />
-      <span className="brand-name">Dakort</span>
+      <span className="brand-name" aria-hidden="true">
+        Dakort
+      </span>
+      {onHide && (
+        <Button variant="ghost" size="icon-sm" className="brand-hide text-muted-foreground hover:text-foreground" onClick={onHide} aria-label="Hide the sidebar" title="Hide">
+          <SidebarIcon />
+        </Button>
+      )}
     </div>
   )
 }

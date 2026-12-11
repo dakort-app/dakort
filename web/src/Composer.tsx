@@ -73,6 +73,9 @@ const draftKey = (key: string) => 'dakort.draft:' + key
 // tab, and a screenshot pasted before a visit to another session was gone
 // on the way back. IndexedDB keeps them over a reload (draftimages.ts).
 const draftImages = new Map<string, Attachment[]>()
+// And where in a long draft the caret and the view were: a tab switch
+// remounts the composer, which showed the draft from its top (2026-12-09).
+const draftSpots = new Map<string, { start: number; end: number; top: number }>()
 
 // The model a new session was sent with. Its pane mounts a fresh Composer
 // before the session list knows the session, and that one would show the
@@ -241,6 +244,19 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
     el.style.height = Math.min(el.scrollHeight, (window.visualViewport?.height ?? window.innerHeight) / 3) + 'px'
     if (row) row.style.minHeight = ''
   }, [text])
+  // Back in a draft: its caret and view as they were (after the box has
+  // its height, above). Taken as they change, below.
+  useLayoutEffect(() => {
+    const el = box.current
+    const s = draftSpots.get(key)
+    if (!el || !s || s.end > el.value.length) return
+    el.setSelectionRange(s.start, s.end)
+    el.scrollTop = s.top
+  }, [key])
+  const keepSpot = () => {
+    const el = box.current
+    if (el) draftSpots.set(key, { start: el.selectionStart, end: el.selectionEnd, top: el.scrollTop })
+  }
 
   // The thumbnail shows at once; the shrunk copy that is sent takes its
   // place when ready (Send waits for it if need be).
@@ -658,6 +674,8 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
           value={text}
           placeholder={id ? `Message ${who}` : `Ask ${who} anything`}
           onChange={(e) => setText(e.target.value)}
+          onSelect={keepSpot}
+          onScroll={keepSpot}
           onKeyDown={(e) => {
             if (!e.nativeEvent.isComposing && slash.onKey(e, pickCommand)) return
             // Escape stops the turn, as in Claude Code: with a draft in the

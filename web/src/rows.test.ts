@@ -71,6 +71,33 @@ describe('background task news', () => {
   })
 })
 
+describe('a background agent handing back its report', () => {
+  const handback = (id: string, report: string) =>
+    `Another Claude session sent a message:\n<agent-message from="${id}">\n[Subagent hand-back] The text below is the final report of a subagent this session delegated to. The report follows:\n  ${report}\n</agent-message>`
+  it('starts a turn of its own, so the answer to the prompt stays the answer', () => {
+    const items = group([
+      row('user', [text('Sweep the editors in the background')]),
+      row('assistant', [{ type: 'tool_use', id: 'a1', name: 'Agent', input: { description: 'Single-user sweep of 1722 editors' } }]),
+      row('user', [{ type: 'tool_result', id: 'a1', content: [text('Async agent launched successfully.\nagentId: a7641 (internal)')] }]),
+      row('assistant', [text('Started.')]),
+      row('user', [text('let me see the comment')]),
+      row('assistant', [text('Here is the comment.')]),
+      row('user', [text(handback('a7641', 'VERDICT: fail. One defect.\n  D1 ...'))], { meta: true }),
+      row('assistant', [text('Fixing D1.')]),
+      row('user', [text(handback('zzz', 'D1 is fixed.'))], { meta: true }),
+      row('assistant', [text('Pushed.')]),
+    ])
+    expect(items.map((it) => it.kind)).toEqual(['prompt', 'reply', 'prompt', 'reply', 'notice', 'reply', 'notice', 'reply'])
+    const answer = items[3]
+    expect(answer.kind === 'reply' && answer.parts).toEqual([{ kind: 'text', text: 'Here is the comment.' }])
+    const news = items.flatMap((it) => (it.kind === 'notice' ? (it.tasks ?? []) : []))
+    expect(news).toEqual([
+      { label: 'Background agent finished', name: 'Single-user sweep of 1722 editors', detail: '' },
+      { label: 'Background agent finished', name: 'D1 is fixed.', detail: '' },
+    ])
+  })
+})
+
 describe('copying a reply', () => {
   const t = (s: string): Part => ({ kind: 'text', text: s })
   const tool: Part = { kind: 'tool', use: { type: 'tool_use', name: 'Bash' } }

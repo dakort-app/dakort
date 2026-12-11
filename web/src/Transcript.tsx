@@ -42,6 +42,10 @@ const remember = (id: string, w: Win) => {
   lastWins.set(id, w)
   if (lastWins.size > 24) lastWins.delete(lastWins.keys().next().value!)
 }
+// And where the reader was in it: a tab switch remounts the transcript,
+// which went back to the end, the place lost (2026-12-09). Read up the
+// page, the rows kept above are kept and the line comes back.
+const lastSpots = new Map<string, { stick: boolean; place: Place | null }>()
 
 export function Transcript({ id }: { id: string }) {
   // The prompt-cache note is Claude's; Codex has no such clock.
@@ -58,7 +62,9 @@ export function Transcript({ id }: { id: string }) {
     if (win) remember(id, win)
   }, [id, win])
   const box = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
+  // Back from another tab, up the page: that place, over the rows it had.
+  const [spot] = useState(() => (lastWins.has(id) ? lastSpots.get(id) : undefined))
+  const stick = useRef(spot?.stick ?? true)
   const lastTop = useRef(0)
   const touching = useRef(false)
   // The person's hand on the transcript: the last wheel, touch move, key
@@ -75,7 +81,7 @@ export function Transcript({ id }: { id: string }) {
   // has no scroll anchoring, so this is done by hand.
   const anchor = useRef<{ key: string; bottom: number } | null>(null)
   // The reader's place, kept for every other change (see hold).
-  const seen = useRef<Place | null>(null)
+  const seen = useRef<Place | null>(spot?.place ?? null)
   // Room under the last row, added only so a page that shrank under a
   // reader need not move their line (see hold); trimmed as it leaves view.
   const pad = useRef<HTMLDivElement>(null)
@@ -143,6 +149,23 @@ export function Transcript({ id }: { id: string }) {
 
   useEffect(() => {
     let dead = false
+    const off = onCatchUp(id, catchUp)
+    const offCollapse = onCollapse(id, () => {
+      stick.current = true
+      setWin((cur) => cur && collapse(cur))
+    })
+    const stop = () => {
+      dead = true
+      off()
+      offCollapse()
+      clearTimeout(retry.current)
+    }
+    // Up the page in rows kept from before: only what came since is
+    // fetched, so the rows above the reader stay and so does the place.
+    if (spot && !spot.stick && winRef.current && !attempt) {
+      catchUp()
+      return stop
+    }
     stick.current = true
     api
       .tail(id)
@@ -162,17 +185,7 @@ export function Transcript({ id }: { id: string }) {
           setWin(w)
         } else setErr(String(e instanceof Error ? e.message : e))
       })
-    const off = onCatchUp(id, catchUp)
-    const offCollapse = onCollapse(id, () => {
-      stick.current = true
-      setWin((cur) => cur && collapse(cur))
-    })
-    return () => {
-      dead = true
-      off()
-      offCollapse()
-      clearTimeout(retry.current)
-    }
+    return stop
   }, [id, attempt])
 
   const older = async () => {
@@ -349,6 +362,8 @@ export function Transcript({ id }: { id: string }) {
   const mark = (el: HTMLElement) => {
     seen.current = place(el)
     lastTop.current = el.scrollTop
+    lastSpots.set(id, { stick: stick.current, place: seen.current })
+    if (lastSpots.size > 24) lastSpots.delete(lastSpots.keys().next().value!)
   }
   const settle = () => {
     const el = box.current

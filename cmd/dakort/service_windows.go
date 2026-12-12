@@ -66,7 +66,9 @@ func (s winService) definition() string {
 	lines := []string{
 		"@echo off",
 		fmt.Sprintf(`rem Run by the "%s" scheduled task, %s. Written by dakort setup.`, s.o.name, s.when()),
-		fmt.Sprintf(`set "PATH=%s"`, servicePATH()),
+	}
+	lines = append(lines, winEnv()...)
+	lines = append(lines,
 		":run",
 		fmt.Sprintf(`for %%%%F in ("%s") do if %%%%~zF GTR %d move /y "%s" "%s.old" >nul`, s.log(), serviceLogRoll, s.log(), s.log()),
 		fmt.Sprintf(`echo [%%date%% %%time%%] starting >> "%s"`, s.log()),
@@ -97,7 +99,7 @@ func (s winService) definition() string {
 		fmt.Sprintf(`move /y "%s.old" "%s" >> "%s" 2>&1`, s.exe(), s.exe(), s.log()),
 		"goto run",
 		"",
-	}
+	)
 	return strings.Join(lines, "\r\n")
 }
 
@@ -426,4 +428,17 @@ func runElevated(args []string) error {
 		return errors.New("the elevated step failed")
 	}
 	return nil
+}
+
+// winEnv is serviceEnv as the wrapper's set lines. cmd.exe expands %NAME%
+// in them, so a literal % is doubled, and a value with a quote in it,
+// which would end the assignment early, is left out.
+func winEnv() []string {
+	var lines []string
+	for _, kv := range serviceEnv() {
+		if !strings.Contains(kv, `"`) {
+			lines = append(lines, `set "`+strings.ReplaceAll(kv, "%", "%%")+`"`)
+		}
+	}
+	return lines
 }

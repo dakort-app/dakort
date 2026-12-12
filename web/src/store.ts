@@ -7,6 +7,7 @@ import { api, AuthError } from './api'
 import { learnWindow } from './contextwindow'
 import { applyEvent, emptyLive, working, type Live } from './live'
 import { showFavicon } from './favicon'
+import { doneSound } from './sound'
 import { finishedIn, flat, folderKey, followMoves, isUnread, loadTabs as loadLocalTabs, movedPath, sameFolder } from './local'
 import { folderHash, parseRoute } from './route'
 import { Stream, type StreamState } from './stream'
@@ -251,7 +252,7 @@ document.addEventListener('visibilitychange', () => {
 })
 
 // No system notifications: the Windows popups were found intrusive. The
-// toast and the tab's icon and title are enough.
+// toast, the tab's icon and title, and a soft chime (sound.ts) are enough.
 
 function finishedElsewhere(id: string) {
   const onScreen = viewing.has(id) && document.visibilityState === 'visible'
@@ -340,7 +341,10 @@ function handle(e: Ev) {
         if (e.result?.contextWindow) learnWindow(e.result.model ?? '', e.result.contextWindow)
         refreshLists()
         // An idle compaction is housekeeping, not a reply to announce.
-        if (e.session && !e.idle) finishedElsewhere(e.session)
+        if (e.session && !e.idle) {
+          doneSound(viewing.has(e.session) && document.visibilityState === 'visible' && document.hasFocus())
+          finishedElsewhere(e.session)
+        }
       }
       break
   }

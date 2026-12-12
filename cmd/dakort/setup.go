@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -208,6 +209,9 @@ func setup(o setupOpts) (err error) {
 		}
 	}
 	installErr := svc.install()
+	if names := copiedNames(); installErr == nil && len(names) > 0 {
+		fmt.Printf("The service has these settings from this shell too: %s\n", strings.Join(names, ", "))
+	}
 	if installErr != nil || !waitUp(base) {
 		// The cold path must not end with the server down: a broken
 		// service definition once left the phone offline (2026-11-05),
@@ -441,34 +445,108 @@ func servicePATH() string {
 	return os.Getenv("PATH")
 }
 
-// sameDefinition compares a service definition on disk with the one setup
-// would write, PATH aside: every shell has a PATH of its own (a ship from
-// inside a turn runs under Git Bash, the user's terminal is PowerShell),
-// and a definition that differed in that line alone made every update a
-// cold install. The PATH is refreshed by a cold install (-force, or a
-// first one).
-func sameDefinition(onDisk, fresh string) bool {
-	return stripPATH(onDisk) == stripPATH(fresh)
+// serviceEnv is the environment the service is given, as NAME=value, PATH
+// first and the rest sorted: the PATH (servicePATH) and the settings that
+// decide how the CLIs sign in and where they keep their state. A service
+// starts with a bare environment of its own, so a user who signs Claude in
+// through Bedrock, Vertex or an API key in their shell profile, keeps its
+// settings in CLAUDE_CONFIG_DIR or CODEX_HOME, or works behind a proxy
+// would find the CLIs behaving one way in the terminal and another on the
+// phone. Only these are copied, never the whole environment: a setup run
+// inside a Claude Code turn carries that session's plumbing (CLAUDECODE,
+// CLAUDE_CODE_SESSION_ID, ...), which must not reach the service's CLIs.
+// The values can be keys, so the definitions are written for the user alone.
+func serviceEnv() []string {
+	env := []string{"PATH=" + servicePATH()}
+	var rest []string
+	seen := map[string]bool{}
+	for _, kv := range os.Environ() {
+		name, value, ok := strings.Cut(kv, "=")
+		if !ok || name == "" || !copiedEnv(name) || strings.ContainsAny(value, "\r\n\x00") {
+			continue
+		}
+		if up := strings.ToUpper(name); !seen[up] {
+			seen[up] = true
+			rest = append(rest, kv)
+		}
+	}
+	sort.Strings(rest)
+	return append(env, rest...)
 }
 
-func stripPATH(def string) string {
-	lines := strings.Split(def, "\n")
+// copiedEnv says whether a variable is one serviceEnv carries over: how
+// Claude Code and Codex sign in, which cloud and region they use, where
+// they keep their settings, and how they reach the network.
+func copiedEnv(name string) bool {
+	n := strings.ToUpper(name)
+	for _, p := range []string{"ANTHROPIC_", "AWS_", "VERTEX_REGION_"} {
+		if strings.HasPrefix(n, p) {
+			return true
+		}
+	}
+	switch n {
+	case "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN",
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+		"CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+		"CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
+		"CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL",
+		"CLOUD_ML_REGION", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT",
+		"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+		"NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR":
+		return true
+	}
+	return false
+}
+
+// copiedNames lists the variables serviceEnv carries beyond the PATH, for
+// the setup report: names only, the values can be keys.
+func copiedNames() []string {
+	var names []string
+	for _, kv := range serviceEnv()[1:] {
+		name, _, _ := strings.Cut(kv, "=")
+		names = append(names, name)
+	}
+	return names
+}
+
+// writePrivate writes a service definition readable by the user alone
+// (it can hold keys, see serviceEnv), and tightens one an older setup
+// wrote open to everyone.
+func writePrivate(path, data string) error {
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
+}
+
+// sameDefinition compares a service definition on disk with the one setup
+// would write, its environment aside: every shell has a PATH and settings
+// of its own (a ship from inside a turn runs under Git Bash, the user's
+// terminal is PowerShell), and a definition that differed in those lines
+// alone made every update a cold install. The environment is refreshed by
+// a cold install (-force, or a first one).
+func sameDefinition(onDisk, fresh string) bool {
+	return stripEnv(onDisk) == stripEnv(fresh)
+}
+
+// stripEnv drops a definition's environment: the plist's
+// EnvironmentVariables dict, the unit's Environment= lines, the wrapper's
+// set "NAME=value" lines (not its own set code= and set fresh=).
+func stripEnv(def string) string {
 	var out []string
-	skip := false
-	for _, l := range lines {
+	inDict := false
+	for _, l := range strings.Split(strings.ReplaceAll(def, "\r\n", "\n"), "\n") {
 		t := strings.TrimSpace(l)
-		if skip { // the plist's value line after <key>PATH</key>
-			skip = false
-			continue
+		switch {
+		case inDict:
+			inDict = t != "</dict>"
+		case t == "<key>EnvironmentVariables</key>":
+			inDict = true
+		case strings.HasPrefix(t, "Environment="), strings.HasPrefix(strings.ToLower(t), `set "`):
+		default:
+			out = append(out, l)
 		}
-		if strings.Contains(t, "PATH=") {
-			continue
-		}
-		if t == "<key>PATH</key>" {
-			skip = true
-			continue
-		}
-		out = append(out, l)
 	}
 	return strings.Join(out, "\n")
 }

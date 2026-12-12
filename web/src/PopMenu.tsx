@@ -341,7 +341,7 @@ export function MenuOption({ on, label, desc, title, onPick, stacked }: OptionPr
 // MenuSwitch is a setting that is one on/off switch: its name, a short
 // caption on one line, the full explanation behind an info button (a tap
 // shows it, on a phone too), and the switch. The whole row takes the tap.
-type SwitchProps = { on: boolean; label: string; caption: string; info?: string; onToggle: () => void }
+type SwitchProps = { on: boolean; label: string; caption: ReactNode; info?: string; onToggle: () => void }
 export function MenuSwitch({ on, label, caption, info, onToggle }: SwitchProps) {
   return (
     <div className={cn('picker-row static picker-switch', menuItem, 'pointer-coarse:px-3')} onClick={onToggle}>
@@ -364,7 +364,7 @@ export function InfoButton({ label, text }: { label: string; text: string }) {
 // RowText is a setting's name, and under it a short caption on one line;
 // its explanation, if it has one, is an info button after the name, so the
 // row's end holds only its control.
-export function RowText({ label, caption, info }: { label: string; caption: string; info?: string }) {
+export function RowText({ label, caption, info }: { label: string; caption: ReactNode; info?: string }) {
   return (
     <div className="grow row-text">
       <div className="row-label">

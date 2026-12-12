@@ -69,7 +69,7 @@ After=network-online.target
 
 [Service]
 ExecStart=` + strings.Join(args, " ") + `
-Environment=` + unitQuote("PATH="+servicePATH()) + `
+` + unitEnv() + `
 WorkingDirectory=` + s.o.home + `
 Restart=always
 RestartSec=1
@@ -111,7 +111,7 @@ func (s systemdService) install() error {
 			return err
 		}
 	}
-	if err := os.WriteFile(s.unit(), []byte(s.definition()), 0o644); err != nil {
+	if err := writePrivate(s.unit(), s.definition()); err != nil {
 		return err
 	}
 	if err := systemctl("daemon-reload"); err != nil {
@@ -149,3 +149,13 @@ func (s systemdService) remove() error {
 }
 
 func consoleReady() {}
+
+// unitEnv is serviceEnv as Environment= lines. systemd expands %
+// specifiers there, so a literal % is doubled.
+func unitEnv() string {
+	var lines []string
+	for _, kv := range serviceEnv() {
+		lines = append(lines, "Environment="+unitQuote(strings.ReplaceAll(kv, "%", "%%")))
+	}
+	return strings.Join(lines, "\n")
+}

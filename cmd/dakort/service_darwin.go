@@ -58,8 +58,7 @@ func (s macService) definition() string {
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
-		<key>PATH</key>
-		<string>` + html.EscapeString(servicePATH()) + `</string>
+` + plistEnv() + `
 	</dict>
 	<key>WorkingDirectory</key>
 	<string>` + html.EscapeString(s.o.home) + `</string>
@@ -100,7 +99,7 @@ func (s macService) install() error {
 			return err
 		}
 	}
-	if err := os.WriteFile(s.plist(), []byte(s.definition()), 0o644); err != nil {
+	if err := writePrivate(s.plist(), s.definition()); err != nil {
 		return err
 	}
 	if out, err := exec.Command("launchctl", "bootstrap", s.domain(), s.plist()).CombinedOutput(); err != nil {
@@ -124,3 +123,13 @@ func (s macService) remove() error {
 }
 
 func consoleReady() {}
+
+// plistEnv is serviceEnv as the plist's EnvironmentVariables entries.
+func plistEnv() string {
+	var lines []string
+	for _, kv := range serviceEnv() {
+		name, value, _ := strings.Cut(kv, "=")
+		lines = append(lines, "\t\t<key>"+html.EscapeString(name)+"</key>", "\t\t<string>"+html.EscapeString(value)+"</string>")
+	}
+	return strings.Join(lines, "\n")
+}

@@ -8,7 +8,7 @@ import { api, HTTPError, postJSON } from './api'
 import { cliLabel, cliSays, refreshConfig, releasesURL, useConfig, type CLI, type CLIUpdate } from './config'
 import { StreamDot } from './Home'
 import { Mark } from './mark'
-import { CloseIcon, CopyIcon, DevicesIcon, FoldWorkIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, SidebarIcon, TerminalIcon, TrashIcon, UpdateIcon } from './icons'
+import { ChevronDownIcon, CloseIcon, CopyIcon, DevicesIcon, FoldWorkIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, SidebarIcon, SoundIcon, TerminalIcon, TrashIcon, UpdateIcon } from './icons'
 import { copyText } from './clip'
 import { keepInView } from './PopMenu'
 import { busy, tasksTitle, working } from './live'
@@ -24,6 +24,8 @@ import { cn } from '@/lib/utils'
 import { menuItem, menuLabel, menuSeparator, menuShortcut, menuSurface } from '@/lib/menu'
 import { SwitchLook } from '@/lib/switch'
 import { setFoldWork, useFoldWork } from './prefs'
+import { chime, pickSound, setDoneSound, setSoundVolume, sounds, useDoneSound, usePickedSound, useSoundVolume, type SoundName } from './sound'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { toastClass } from '@/lib/toast'
 
 // The open folders: switching, opening and closing them all happen here,
@@ -523,6 +525,10 @@ export function SettingsMenu({ onDevices, children }: { onDevices: () => void; c
   const close = () => setOpen(false)
   const flipDark = () => (setDark(!dark), setDarkState(!dark))
   const flipFold = () => setFoldWork(!foldWork)
+  const doneSound = useDoneSound()
+  const flipSound = () => setDoneSound(!doneSound)
+  const sound = usePickedSound()
+  const volume = useSoundVolume()
   const devices = () => (close(), onDevices())
   return (
     <>
@@ -554,6 +560,50 @@ export function SettingsMenu({ onDevices, children }: { onDevices: () => void; c
                   </div>
                   <SwitchLook on={foldWork} />
                 </li>
+                <li className="item" role="switch" aria-checked={doneSound} tabIndex={0} onClick={flipSound} onKeyDown={activate(flipSound)}>
+                  <SoundIcon />
+                  <div className="item-main">
+                    <div className="item-title">Sound when done</div>
+                    <div className="faint small">A soft chime when a session finishes a reply</div>
+                  </div>
+                  <SwitchLook on={doneSound} />
+                </li>
+                {/* Which sound and how loud, under the switch while it is
+                    on; each is heard as it is picked or let go. */}
+                {doneSound && (
+                  <li className="item static sound-pick">
+                    <span className="sound-pick-gap" aria-hidden />
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="outline" size="sm" className="h-7 min-w-32 justify-between gap-1 px-2.5 font-normal" aria-label={'Sound: ' + sounds[sound].label}>
+                          {sounds[sound].label}
+                          <ChevronDownIcon sm />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="min-w-36">
+                        <DropdownMenuRadioGroup value={sound} onValueChange={(v) => pickSound(v as SoundName)}>
+                          {(Object.keys(sounds) as SoundName[]).map((n) => (
+                            <DropdownMenuRadioItem key={n} value={n}>
+                              {sounds[n].label}
+                            </DropdownMenuRadioItem>
+                          ))}
+                        </DropdownMenuRadioGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    <input
+                      type="range"
+                      className="sound-volume grow"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={volume}
+                      aria-label="Volume"
+                      onChange={(e) => setSoundVolume(Number(e.currentTarget.value))}
+                      onPointerUp={() => chime()}
+                      onKeyUp={(e) => e.key.startsWith('Arrow') && chime()}
+                    />
+                  </li>
+                )}
                 <li className="item" role="button" tabIndex={0} onClick={devices} onKeyDown={activate(devices)}>
                   <DevicesIcon />
                   <div className="item-main">Other devices</div>

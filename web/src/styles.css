@@ -3272,7 +3272,7 @@ button[data-tip] {
   z-index: 2;
   padding-top: var(--sp-4);
   margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) 0;
-  background: var(--menu-bg);
+  background: var(--popover); /* the panel's own surface (bg-popover), so rows scroll under it unseen */
   touch-action: none;
   cursor: grab;
 }
@@ -3303,7 +3303,7 @@ button[data-tip] {
   margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) var(--sp-1);
   /* The switch starts where the rows' text and Effort's steps do. */
   padding: var(--sp-2) calc(var(--sp-1) + var(--sp-3));
-  background: var(--menu-bg);
+  background: var(--popover); /* the panel's own surface (bg-popover), so rows scroll under it unseen */
 }
 /* With a mouse its track on Effort's track (2 px out from the rows' 8 px
    text edge), its steps on the text. */
@@ -3825,7 +3825,7 @@ button[data-tip] {
 /* With only the versions in it (Settings) it is a caption under the
    list on its rows' words, not a ruled band. */
 .sheet > .sheet-foot:has(> .sheet-version:only-child) {
-  padding: 0 var(--sheet-x) var(--sheet-x) calc(var(--sheet-x) + var(--sp-3));
+  padding: 0 var(--sheet-x) calc(var(--sheet-x) - var(--sp-2)) var(--sheet-x);
   border-top: 0;
 }
 
@@ -4751,8 +4751,8 @@ button[data-tip] {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  /* Its text on the sheet title's 20 px edge. */
-  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  /* The sheet's 24 px air on three sides (--sheet-x, .sheet). */
+  padding: var(--sp-3) var(--sheet-x) var(--sheet-x);
   font-size: var(--t-ui);
   line-height: 1.45;
   overflow-y: auto;
@@ -5845,32 +5845,43 @@ button[data-tip] {
   color: var(--text-2);
 }
 
-/* Every sheet on one 16 px inset (--sheet-x) on all four sides: the
-   title from the left, the close button's × from the top and the right
-   (its 32 px button pads it 8), the fields' and the rows' boxes from the
-   sides and the bottom. Inside a row its mark and words sit 12 px further
-   in, with the day headings. 8 px between the head, each row of fields
-   and the list. */
+/* Every sheet keeps 24 px of air on all four sides (--sheet-x), as
+   shadcn's dialog (p-6) and Material's do, measured to what the eye sees:
+   the title's words, the ×'s ink, a row's mark and words, a field's or a
+   button's edge, the last line's words. A row's own box (its hover tint)
+   reaches 12 px further out on the left and 4 on the right, so the lists
+   sit that much nearer the edge. 8 px between the head, each row of
+   fields and the list. (2026-12-11: it was 16 px to the boxes, so the
+   title sat 12 px from the top and the words 28 px from the left.) */
 .sheet {
-  --sheet-x: var(--sp-4);
+  --sheet-x: var(--sp-6);
 }
 .sheet > .bar {
   min-height: 0;
   gap: var(--sp-1);
-  /* 6 px: the × is drawn 4 px inside its 16 px box, so its ink lands
-     on the title's 16 px. */
-  padding: calc(var(--sp-2) - var(--sp-half)) calc(var(--sp-2) - var(--sp-half)) 0 var(--sheet-x);
+  /* Right: the × is drawn 4 px inside its 16 px box, 6 px inside its
+     button, so its ink lands 24 px from the edge. Top, 18 px: the title's line then starts
+     24 px under the edge, as far as the last row's words end above the
+     bottom one (Settings' versions, a list's last row), so a sheet has
+     the same air at its head and its foot (2026-12-11; it was 6, the
+     title 12 px from the edge). */
+  padding: calc(var(--sp-4) + var(--sp-half)) calc(var(--sheet-x) - var(--sp-3) + var(--sp-half)) 0 var(--sheet-x);
 }
 /* A head that starts with a button (Browse's back) puts its glyph on the
    edge too. */
 .sheet > .bar:has(> button:first-child) {
-  padding-left: calc(var(--sp-2) - var(--sp-half));
+  padding-left: calc(var(--sheet-x) - var(--sp-3));
 }
 .sheet > :is(.filter-row, .crumb-row) {
   padding: var(--sp-2) var(--sheet-x) 0;
 }
 .sheet > .list.scroll {
-  padding: var(--sp-2) var(--sheet-x) var(--sheet-x);
+  padding: var(--sp-2) calc(var(--sheet-x) - var(--sp-1)) var(--sp-4) calc(var(--sheet-x) - var(--sp-3));
+}
+/* A list that ends the sheet: its last row's words 24 px off the floor,
+   as the title is under the head (a row's own padding gives the rest). */
+.sheet > .list.scroll:last-child {
+  padding-bottom: calc(var(--sheet-x) - var(--sp-3));
 }
 .sheet > .history-empty {
   margin: 0;
@@ -6485,4 +6496,40 @@ button[data-tip] {
 }
 :is(.tabs, .term-keys-row, .attachments, .md pre, .md table, .crumbs) {
   overflow-y: hidden;
+}
+
+/* Settings: the done sound's pick and volume, a row under its switch,
+   lined up with the titles above (past the 16 px icon column). Not a
+   control itself, so no pointer and no hover tint. */
+.sheet .item.sound-pick {
+  cursor: default;
+  padding-right: var(--sp-3);
+}
+@media (hover: hover) {
+  .sheet .item.sound-pick:hover,
+  :root[data-theme='dark'] .sheet .item.sound-pick:hover {
+    background: none;
+  }
+}
+.sound-pick-gap {
+  width: var(--icon);
+  flex-shrink: 0;
+}
+.sound-volume {
+  min-width: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+/* A link inside a setting's caption (the Chrome switch's extension):
+   the caption's tone, underlined, the accent under the pointer. */
+.row-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (hover: hover) {
+  .row-link:hover {
+    color: var(--primary);
+  }
 }

@@ -9,6 +9,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { cn } from '@/lib/utils'
 import { segItem, segList } from '@/lib/seg'
 
+// Anthropic's Claude in Chrome extension, as Claude Code's docs link it.
+const chromeExtensionURL = 'https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn'
+
 // The session's agent, model and settings in one panel above the composer,
 // after the VS Code extension's picker. Empty means the CLI's own default
 // (from the user's Claude settings, or Codex's config).
@@ -242,7 +245,25 @@ export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact, 
             switch to turn it off. */}
         {!isCodex && v.ultracode && <MenuSwitch label="Ultracode" caption="On for this session" on onToggle={() => set({ ...v, ultracode: false })} />}
         {/* Off by default: its 18 tools cost context on every turn. */}
-        {!isCodex && <MenuSwitch label="Chrome" caption="Browse with Claude in Chrome" on={v.chrome} onToggle={() => set({ ...v, chrome: !v.chrome })} />}
+        {/* It works only with Anthropic's browser extension, which Dakort
+            can't see: without it a turn's browser tools fail with "Browser
+            extension is not connected", so the caption says what it needs
+            and where to get it. */}
+        {!isCodex && (
+          <MenuSwitch
+            label="Chrome"
+            caption={
+              <>
+                Needs the{' '}
+                <a className="row-link" href={chromeExtensionURL} target="_blank" rel="noopener noreferrer" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+                  Claude in Chrome extension
+                </a>
+              </>
+            }
+            on={v.chrome}
+            onToggle={() => set({ ...v, chrome: !v.chrome })}
+          />
+        )}
         {!isCodex && p === current && idleCompact && (
           <MenuSwitch label="Compact when idle" caption="Summarise before the cache expires" on={idleCompact.on} onToggle={idleCompact.toggle} />
         )}
@@ -277,10 +298,13 @@ export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact, 
     // The session's own model is always a row, listed by the CLI or not.
     const all = mine && value.model && !lists[p].some((m) => m.id === value.model) ? [...lists[p], { id: value.model, label: labelOf(p, value.model), desc: '' }] : lists[p]
     const first = firstOf(all, mine ? value.model : '')
-    const rows = more[p] ? all : first
+    // The page not on show counts with its list folded: an open More
+    // models on Codex kept the Claude page as tall, a blank gap above its
+    // Effort and Chrome that pushed them out of sight (2026-12-11).
+    const rows = more[p] && shown ? all : first
     // Both pages lie in one cell of a grid, the one not on show hidden and
     // inert, so the panel is as tall as the taller page and never jumps as
-    // the page turns.
+    // the page turns (unless a page's More models is open).
     const tabbed = onSwitch ? { role: 'tabpanel', 'aria-labelledby': `${uid}-${p}-tab` } : {}
     return (
       <div

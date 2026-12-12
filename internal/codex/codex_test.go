@@ -23,7 +23,7 @@ import (
 // ~/.codex/sessions is removed afterwards, after a check that it is the
 // test's own (its first line names the madetest- folder).
 
-const testModel, testEffort = "gpt-5.6-sol", "low"
+const testModel, testEffort = "gpt-6-luna", "low"
 
 func requireCLI(t *testing.T) string {
 	t.Helper()

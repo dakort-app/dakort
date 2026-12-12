@@ -66,3 +66,18 @@ test('spacing, corners, type and control sizes come from the tokens', () => {
   const report = hits.map((h) => `${h.file}:${h.line}  ${h.selector}  { ${h.decl} }`).join('\n')
   expect(report, `${hits.length} raw px values; use the tokens in styles.css`).toBe('')
 })
+
+// Every var() the CSS reads is set somewhere (a stylesheet, or the code
+// that sets it on an element) or carries a fallback. The model menu's
+// pinned Claude | Codex switch read a --menu-bg the shadcn menus had
+// retired, so it went see-through and the models scrolled up behind it
+// (2026-12-11).
+test('every CSS variable read is defined or has a fallback', () => {
+  const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]))
+  const all = files(dir)
+  const css = all.filter((f) => f.endsWith('.css')).map((f) => readFileSync(f, 'utf8')).join('\n')
+  const code = all.filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.test.ts')).map((f) => readFileSync(f, 'utf8')).join('\n')
+  const set = new Set([...css.matchAll(/(--[\w-]+)\s*:/g), ...code.matchAll(/['"[](--[\w-]+)['":\]]/g)].map((m) => m[1]))
+  const missing = [...new Set([...css.matchAll(/var\((--[\w-]+)\s*\)/g)].map((m) => m[1]))].filter((v) => !set.has(v))
+  expect(missing).toEqual([])
+})

@@ -61,15 +61,39 @@ export function MicButton({ onText, onError }: { onText: (t: string) => void; on
   const rec = useRef<MediaRecorder | null>(null)
   const started = useRef(0)
   const limit = useRef(0)
-  useEffect(() => () => rec.current?.stream.getTracks().forEach((t) => t.stop()), [])
+  // Set while the microphone is being asked for (a permission prompt can
+  // take a while): a second click then must not start a second recorder,
+  // which nothing could stop.
+  const starting = useRef(false)
+  // The composer went away (another session opened) mid-recording: stop,
+  // and send nothing, since the text would have nowhere to go.
+  const gone = useRef(false)
+  useEffect(
+    () => () => {
+      gone.current = true
+      clearTimeout(limit.current)
+      const r = rec.current
+      if (r?.state === 'recording') r.stop()
+      else r?.stream.getTracks().forEach((t) => t.stop())
+    },
+    [],
+  )
   if (!canRecord() || !ready(st)) return null
 
   const start = async () => {
+    if (starting.current || rec.current) return
+    starting.current = true
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch {
       onError('The browser did not allow the microphone. Allow it in the address bar’s site settings and try again.')
+      return
+    } finally {
+      starting.current = false
+    }
+    if (gone.current) {
+      stream.getTracks().forEach((t) => t.stop())
       return
     }
     const type = pickType()
@@ -80,6 +104,7 @@ export function MicButton({ onText, onError }: { onText: (t: string) => void; on
       clearTimeout(limit.current)
       stream.getTracks().forEach((t) => t.stop())
       rec.current = null
+      if (gone.current) return
       if (Date.now() - started.current < 500 || !parts.length) {
         setPhase('idle')
         return

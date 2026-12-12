@@ -113,6 +113,7 @@ func (s *Server) dictationSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := s.dict.get()
+	oldService, oldURL := c.Service, c.URL
 	if p, ok := dictPresets[req.Service]; ok {
 		c.URL, c.Model = p.URL, p.Model
 		if req.Model != "" {
@@ -129,8 +130,8 @@ func (s *Server) dictationSet(w http.ResponseWriter, r *http.Request) {
 		fail(nil, badPath("unknown service"))
 		return
 	}
-	if req.Service != c.Service && !req.ClearKey && req.Key == "" {
-		c.Key = "" // a key belongs to its service
+	if req.Service != oldService || c.URL != oldURL {
+		c.Key = "" // a key belongs to its service: never sent to another address
 	}
 	c.Service = req.Service
 	if k := strings.TrimSpace(req.Key); k != "" {
@@ -218,12 +219,12 @@ func transcribe(ctx context.Context, c dictConf, audio []byte, ext string) (stri
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var out struct {
-		Text  string `json:"text"`
+		Text  *string `json:"text"`
 		Error struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	json.Unmarshal(data, &out)
+	parsed := json.Unmarshal(data, &out) == nil
 	switch {
 	case resp.StatusCode == 401 || resp.StatusCode == 403:
 		return "", &httpError{status: 502, msg: "the dictation service refused the key; check it in Settings"}
@@ -235,6 +236,8 @@ func transcribe(ctx context.Context, c dictConf, audio []byte, ext string) (stri
 			msg = fmt.Sprintf("HTTP %d", resp.StatusCode)
 		}
 		return "", &httpError{status: 502, msg: "the dictation service said: " + msg}
+	case !parsed || out.Text == nil:
+		return "", &httpError{status: 502, msg: "the dictation service sent a reply that is not a transcript; check the address in Settings"}
 	}
-	return strings.TrimSpace(out.Text), nil
+	return strings.TrimSpace(*out.Text), nil
 }

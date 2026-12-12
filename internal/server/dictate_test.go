@@ -22,6 +22,11 @@ func TestDictation(t *testing.T) {
 	var gotAuth, gotModel, gotName string
 	var gotAudio []byte
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/html/audio/transcriptions" {
+			gotAuth = r.Header.Get("Authorization")
+			w.Write([]byte("<html>a login page</html>"))
+			return
+		}
 		if r.URL.Path != "/v1/audio/transcriptions" {
 			http.NotFound(w, r)
 			return
@@ -122,6 +127,18 @@ func TestDictation(t *testing.T) {
 	t.Cleanup(s2.Close)
 	if _, b := fetch(t, srv2.URL+"/api/dictation", token); !strings.Contains(string(b), `"keySet":true`) {
 		t.Errorf("after a restart: %s", b)
+	}
+
+	// Another address keeps nobody's key, and a reply that is not a
+	// transcript is said, not taken for silence.
+	if code, body := post(t, u+"/api/dictation", map[string]any{"service": "custom", "url": fake.URL + "/html", "model": "whisper-x"}); code != 200 || strings.Contains(string(body), `"keySet":true`) {
+		t.Errorf("a new address kept the key: %d %s", code, body)
+	}
+	if code, body := dictate(); code != 502 || !strings.Contains(body, "not a transcript") {
+		t.Errorf("an HTML reply: %d %s", code, body)
+	}
+	if gotAuth != "" {
+		t.Errorf("the old key went to the new address: %q", gotAuth)
 	}
 
 	// Switching to a preset fills in its address and drops the old key.

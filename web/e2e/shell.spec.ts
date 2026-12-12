@@ -1380,3 +1380,61 @@ test('the phone drawer and composer line up with their edges', async ({ page, is
   expect(new Set(r.icon).size, `icon centres ${r.icon}`).toBe(1)
   expect(new Set(r.name).size, `name edges ${r.name}`).toBe(1)
 })
+
+// Dictation: set up in Settings, then the composer's mic records and the
+// service's text lands at the caret. The microphone and the recorder are
+// stand-ins (a check has no voice), and so is the service's answer; the
+// settings are the test server's own.
+test('dictation is set up in Settings and the mic puts the words in the box', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the mic needs a secure page; a phone reaches the laptop over plain http')
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [] }) } })
+    class FakeRecorder {
+      state = 'inactive'
+      mimeType = 'audio/webm'
+      ondataavailable: ((e: { data: Blob }) => void) | null = null
+      onstop: (() => void) | null = null
+      constructor(public stream: MediaStream) {}
+      static isTypeSupported = (t: string) => t === 'audio/webm'
+      start() {
+        this.state = 'recording'
+      }
+      stop() {
+        this.state = 'inactive'
+        this.ondataavailable?.({ data: new Blob(['sound'], { type: 'audio/webm' }) })
+        this.onstop?.()
+      }
+    }
+    ;(window as any).MediaRecorder = FakeRecorder
+  })
+  let sentType = ''
+  await page.route('**/api/dictate', async (route) => {
+    sentType = route.request().headers()['content-type']
+    await route.fulfill({ json: { text: 'hello from the mic' } })
+  })
+  await page.request.post('/api/dictation', { data: { service: 'groq', clearKey: true } })
+  await openSession(page, (l) => l[0])
+  const mic = page.getByRole('button', { name: 'Dictate', exact: true })
+  await expect(mic, 'no mic before a service is set up').toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.locator('.settings-sheet').getByRole('button', { name: /^Dictation/ }).click()
+  const panel = page.getByRole('dialog', { name: 'Dictation' })
+  await expect(panel.getByRole('link', { name: 'Get a Groq key' })).toHaveAttribute('href', 'https://console.groq.com/keys')
+  await panel.getByRole('radio', { name: 'Other' }).click()
+  await panel.getByRole('textbox', { name: 'Address' }).fill('http://127.0.0.1:9/v1')
+  await panel.getByRole('button', { name: 'Save' }).click()
+  await expect(panel).toContainText('Saved.')
+  await panel.getByRole('button', { name: 'Close' }).click()
+
+  const box = page.locator('.composer-box textarea')
+  await box.fill('Fix')
+  await mic.click()
+  await expect(page.getByRole('button', { name: 'Stop dictating', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForTimeout(700) // a clip under half a second is dropped
+  await page.getByRole('button', { name: 'Stop dictating', exact: true }).click()
+  await expect(box).toHaveValue('Fix hello from the mic')
+  expect(sentType).toBe('audio/webm')
+  await box.fill('')
+  await page.request.post('/api/dictation', { data: { service: 'groq', clearKey: true } })
+})

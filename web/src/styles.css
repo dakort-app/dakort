@@ -1345,6 +1345,13 @@ html.tab-dragging .tabs-row .tab {
   width: var(--icon);
   height: var(--icon);
 }
+/* The ink tile would sink into the dark rail: lime tile, ink hand there. */
+:root[data-theme='dark'] .brand-mark rect {
+  fill: #c7f24f;
+}
+:root[data-theme='dark'] .brand-mark path {
+  fill: #14170e;
+}
 @media (max-width: 899px) {
   /* In the phone drawer the mark sits centred in the project icons'
      column and the name on the project names' edge (the rows' 4 px
@@ -2302,8 +2309,12 @@ button[data-tip] {
     max-height: 32vh;
     overflow-x: hidden;
     overflow-y: auto;
-    /* Its cut edge fades, so a card cut mid-line reads as more below; the
-       padding keeps the fade on empty space when nothing is cut. */
+  }
+  /* Its cut edge fades, so a card cut mid-line reads as more below; the
+     padding keeps the fade on empty space when nothing is cut. Only with
+     something in it: an empty stack's padding was a 16 px blank band over
+     the box that cut the conversation's last line (2026-12-12). */
+  .composer-stack:not(:empty) {
     padding-bottom: var(--sp-4);
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-4)), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-4)), transparent);
@@ -4810,6 +4821,40 @@ button[data-tip] {
 }
 .devices .row-buttons {
   margin-top: 0;
+}
+
+/* The Dictation panel (Dictation.tsx): the services as a row of choices,
+   Save and Remove side by side. */
+.dictation-services,
+.dictation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.dictation-form a {
+  color: var(--cobalt);
+  text-decoration: underline;
+}
+
+/* The composer's mic while it records: red, breathing; dimmed while the
+   service turns the recording into text. */
+.cbtn.mic.recording,
+.cbtn.mic.recording:hover {
+  color: var(--destructive);
+  animation: mic-breathe 1.4s ease-in-out infinite;
+}
+.cbtn.mic.sending {
+  opacity: 0.5;
+}
+@keyframes mic-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cbtn.mic.recording {
+    animation: none;
+  }
 }
 
 /* The build, at the foot of the Open project sheet: the one place it shows. */

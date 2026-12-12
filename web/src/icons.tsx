@@ -1,4 +1,4 @@
-import { ArrowDownIcon as LArrowDown, ArrowLeftIcon as LArrowLeft, ArrowRightIcon as LArrowRight, ArrowUpIcon as LArrowUp, BotIcon as LBot, BoxIcon as LBox, BracesIcon as LBraces, CheckIcon as LCheck, ChevronDownIcon as LChevronDown, ChevronLeftIcon as LChevronLeft, ChevronRightIcon as LChevronRight, ChevronUpIcon as LChevronUp, CircleXIcon as LCircleX, ClipboardIcon as LClipboard, ClockIcon as LClock, CodeIcon as LCode, Columns2Icon as LColumns2, CopyIcon as LCopy, CornerDownLeftIcon as LCornerDownLeft, CrosshairIcon as LCrosshair, DownloadIcon as LDownload, EllipsisIcon as LEllipsis, ExternalLinkIcon as LExternalLink, EyeIcon as LEye, FileDiffIcon as LFileDiff, FileIcon as LFile, FilePlusIcon as LFilePlus, FilesIcon as LFiles, FolderIcon as LFolder, FolderOpenIcon as LFolderOpen, FolderPlusIcon as LFolderPlus, GitBranchIcon as LGitBranch, GlobeIcon as LGlobe, HistoryIcon as LHistory, ImageIcon as LImage, InfoIcon as LInfo, KeyboardOffIcon as LKeyboardOff, MinusIcon as LMinus, MoonIcon as LMoon, ListCollapseIcon as LListCollapse, PanelLeftIcon as LPanelLeft, PanelRightCloseIcon as LPanelRightClose, PencilIcon as LPencil, PlusIcon as LPlus, QrCodeIcon as LQrCode, RefreshCwIcon as LRefreshCw, SearchIcon as LSearch, SquareIcon as LSquare, SquarePenIcon as LSquarePen, SquareTerminalIcon as LSquareTerminal, SunIcon as LSun, TableIcon as LTable, TextSelectIcon as LTextSelect, Trash2Icon as LTrash2, TriangleAlertIcon as LTriangleAlert, TypeIcon as LType, Undo2Icon as LUndo2, UnfoldHorizontalIcon as LUnfoldHorizontal, UnfoldVerticalIcon as LUnfoldVertical, Volume2Icon as LVolume2, XIcon as LX, SettingsIcon as LSettings, ArrowDownWideNarrowIcon as LArrowDownWideNarrow, CopyMinusIcon as LCopyMinus, type LucideIcon } from 'lucide-react'
+import { ArrowDownIcon as LArrowDown, ArrowLeftIcon as LArrowLeft, ArrowRightIcon as LArrowRight, ArrowUpIcon as LArrowUp, BotIcon as LBot, BoxIcon as LBox, BracesIcon as LBraces, CheckIcon as LCheck, ChevronDownIcon as LChevronDown, ChevronLeftIcon as LChevronLeft, ChevronRightIcon as LChevronRight, ChevronUpIcon as LChevronUp, CircleXIcon as LCircleX, ClipboardIcon as LClipboard, ClockIcon as LClock, CodeIcon as LCode, Columns2Icon as LColumns2, CopyIcon as LCopy, CornerDownLeftIcon as LCornerDownLeft, CrosshairIcon as LCrosshair, DownloadIcon as LDownload, EllipsisIcon as LEllipsis, ExternalLinkIcon as LExternalLink, EyeIcon as LEye, FileDiffIcon as LFileDiff, FileIcon as LFile, FilePlusIcon as LFilePlus, FilesIcon as LFiles, FolderIcon as LFolder, FolderOpenIcon as LFolderOpen, FolderPlusIcon as LFolderPlus, GitBranchIcon as LGitBranch, GlobeIcon as LGlobe, HistoryIcon as LHistory, ImageIcon as LImage, InfoIcon as LInfo, KeyboardOffIcon as LKeyboardOff, MinusIcon as LMinus, MoonIcon as LMoon, ListCollapseIcon as LListCollapse, PanelLeftIcon as LPanelLeft, PanelRightCloseIcon as LPanelRightClose, PencilIcon as LPencil, PlusIcon as LPlus, QrCodeIcon as LQrCode, RefreshCwIcon as LRefreshCw, SearchIcon as LSearch, SquareIcon as LSquare, SquarePenIcon as LSquarePen, SquareTerminalIcon as LSquareTerminal, SunIcon as LSun, TableIcon as LTable, TextSelectIcon as LTextSelect, Trash2Icon as LTrash2, TriangleAlertIcon as LTriangleAlert, TypeIcon as LType, Undo2Icon as LUndo2, UnfoldHorizontalIcon as LUnfoldHorizontal, UnfoldVerticalIcon as LUnfoldVertical, Volume2Icon as LVolume2, XIcon as LX, SettingsIcon as LSettings, ArrowDownWideNarrowIcon as LArrowDownWideNarrow, CopyMinusIcon as LCopyMinus, MicIcon as LMic, type LucideIcon } from 'lucide-react'
 import { brandIcons, fileIcons } from 'virtual:icons'
 import { fileIconName, GENERIC } from './fileicons'
 import { ICON_STROKE } from './iconpaths'
@@ -81,6 +81,7 @@ const set = {
   settings: LSettings,
   "arrow-down-wide-narrow": LArrowDownWideNarrow,
   "copy-minus": LCopyMinus,
+  mic: LMic,
 } satisfies Record<string, LucideIcon>
 export type IconName = keyof typeof set
 
@@ -136,6 +137,7 @@ export const InfoIcon = named('info')
 // Other devices: a QR code, which is what the panel behind it shows.
 export const DevicesIcon = named('qr-code')
 export const SettingsIcon = named('settings')
+export const MicIcon = named('mic')
 export const UpdateIcon = named('refresh-cw')
 export const SortIcon = named('arrow-down-wide-narrow')
 export const CollapseAllIcon = named("copy-minus")

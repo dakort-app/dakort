@@ -16,6 +16,7 @@ import { ackedSession, addPending, collapse, dropPending, filesChanged, refreshL
 import { tokens } from './Transcript'
 import { Cross, ErrorMark } from './ToolView'
 import { Icon } from './icons'
+import { MicButton } from './Dictation'
 import type { Session, Task } from './types'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -831,6 +832,26 @@ export function Composer({ session, folder, onStarted, filesIn }: Props) {
               <StopIcon />
             </Button>
           ) : null}
+          <MicButton
+            onError={setError}
+            onText={(t) => {
+              // At the caret, with a space on either side where words meet.
+              const el = box.current
+              setText((cur) => {
+                const at = el ? Math.min(el.selectionStart, cur.length) : cur.length
+                const end = el ? Math.max(at, Math.min(el.selectionEnd, cur.length)) : at
+                const before = cur.slice(0, at)
+                const after = cur.slice(end)
+                const add = (before && !/\s$/.test(before) ? ' ' : '') + t + (after && !/^\s/.test(after) ? ' ' : '')
+                requestAnimationFrame(() => {
+                  if (!el) return
+                  el.focus()
+                  el.selectionStart = el.selectionEnd = before.length + add.length
+                })
+                return before + add + after
+              })
+            }}
+          />
           {showStop ? null : (
             <Button
               size="icon-sm"

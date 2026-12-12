@@ -54,3 +54,37 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+
+  # Defender scans the draft's Windows exe with fresh signatures before
+  # anyone publishes it. Defender once took a fresh unsigned build for
+  # Trojan:Win32/Bearfoos.A!ml (2026-11-27), and every service installs a
+  # release within the hour. Red means do not publish (RELEASE.md, step 6).
+  # Free here: Actions minutes cost nothing on a public repo.
+  defender:
+    if: github.repository == 'dakort-app/dakort'
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'draft'
+          gh release download $env:GITHUB_REF_NAME -R $env:GITHUB_REPOSITORY -p '*windows_amd64.zip' -D $dir
+          if ($LASTEXITCODE -ne 0) { throw 'could not download the Windows zip from the draft' }
+          $zip = Get-ChildItem $dir -Filter '*windows_amd64.zip' | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath "$dir\x"
+          # Real-time protection takes a flagged file within seconds of the write.
+          Start-Sleep -Seconds 10
+          $exe = "$dir\x\dakort.exe"
+          if (-not (Test-Path $exe)) { throw 'dakort.exe is missing, likely quarantined on write' }
+          Update-MpSignature -ErrorAction SilentlyContinue
+          "signatures $((Get-MpComputerStatus).AntivirusSignatureVersion)"
+          # Exit 0 is clean, 2 a threat, anything else no scan at all.
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $exe -DisableRemediation
+          $scan = $LASTEXITCODE
+          "defender exit $scan"
+          if ($scan -eq 2) { throw "Defender flagged $($zip.Name)" }
+          if ($scan -ne 0) { throw "Defender did not scan (exit $scan)" }
+          & $exe -version
+          "sha256 $((Get-FileHash $exe).Hash)"

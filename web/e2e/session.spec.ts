@@ -737,7 +737,9 @@ test('a session with history offers only its own agent', async ({ page }, info) 
   const sends = await noSends(page)
   // One last run on a model the menu lists, or on none (Default is ticked):
   // an older id (claude-opus-5) is kept as it is, so no row carries the tick.
-  await page.goto('/login?token=' + token)
+  // Signed in by a request, not a page load: openSession loads the page
+  // next, and two loads back to back raced in the full run.
+  await page.request.get('/login?token=' + token)
   const cfg = await (await page.request.get('/api/config')).json()
   const listed = new Set<string>((cfg.claude?.models ?? []).map((m: { full: string }) => m.full))
   const onListed = (x: Session) => !x.used?.model || listed.has(x.used.model.replace(/\[.*$/, ''))
@@ -1860,7 +1862,8 @@ test('a tab switch keeps the place in the conversation and the draft', async ({ 
   // A long draft, its caret 30 lines in and the view on it.
   const draft = page.locator('.composer textarea')
   await draft.fill(Array.from({ length: 80 }, (_, i) => `madetest draft line ${i}`).join('\n'))
-  await page.keyboard.press('Control+Home')
+  // The caret to the start by hand: Control+Home only scrolls on macOS.
+  await draft.evaluate((el: HTMLTextAreaElement) => { el.setSelectionRange(0, 0); el.scrollTop = 0 })
   for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown')
   const spot = () => draft.evaluate((el: HTMLTextAreaElement) => ({ caret: el.selectionStart, top: Math.round(el.scrollTop) }))
   const was = await spot()

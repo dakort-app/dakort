@@ -150,6 +150,7 @@ func main() {
 		Password:   filepath.Join(cfg, "password.json"),
 		Trash:      filepath.Join(cache, "trash"),
 		Settings:   filepath.Join(cfg, "sessions.json"),
+		Dictation:  filepath.Join(cfg, "dictation.json"),
 		Compact:    server.CompactConfig{On: *idleCompact},
 		Release:    server.ReleaseConfig{On: true, Auto: *autoUpdate && *service, Update: autoUpdater(addrs[0], *data)},
 		CLIUpdate:  server.CLIUpdateConfig{On: *autoUpdate && *service},

@@ -1313,7 +1313,10 @@ html.tab-dragging .tabs-row .tab {
   }
 }
 
-@media (max-width: 899px) {
+/* The phone's taller bar (44 px targets). A laptop window under 900 px
+   keeps the laptop's bar: its tabs sit on the bar's floor, so the taller
+   bar left a band of empty space over them. */
+@media (max-width: 599px), (max-width: 899px) and (pointer: coarse) {
   .tabs-row {
     min-height: var(--row-2);
   }
@@ -1734,7 +1737,7 @@ html.tab-dragging .tabs-row .tab {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-@media (max-width: 899px) {
+@media (max-width: 599px), (max-width: 899px) and (pointer: coarse) {
   .tab-count {
     display: inline-flex;
     margin-left: var(--sp-1);   }
@@ -1760,7 +1763,7 @@ html.tab-dragging .tabs-row .tab {
 .tab-arrow:hover:not(:disabled) {
   color: var(--text);
 }
-/* A phone hides them with the button's own class (max-[899px]:hidden):
+/* A phone hides them with the button's own class (phone-tabs:hidden):
    a rule here sits under Tailwind's utilities and lost to inline-flex. */
 .tabs-row .tabs {
   position: relative; /* the tabs' offsetLeft counts from here */
@@ -1780,33 +1783,34 @@ html.tab-dragging .tabs-row .tab {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
   mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
 }
+/* How wide each fade is, set on the row itself so TabStrip can keep the
+   tab in use clear of them. */
+.tabs-row .tabs {
+  --edge-l: var(--sp-3);
+  --edge-r: var(--sp-7);
+}
 .tabs-row .tabs[data-more-left] {
-  --fade-l: var(--sp-3);
+  --fade-l: var(--edge-l);
 }
 .tabs-row .tabs[data-more-right] {
-  --fade-r: var(--sp-7);
+  --fade-r: var(--edge-r);
 }
-.tabs-end {
-  flex-shrink: 0;
-}
-/* A phone: the row snaps, so a swipe comes to rest with a tab's start at
-   the row's start (TabStrip puts the active tab there); a tab is a full
-   44 px tall and as wide as the row at most; only the active one shows
-   its ×, so a neighbour's × is never what is at the edge. */
-@media (max-width: 899px) {
+/* A phone: the row slides freely under a finger and a tap picks a tab
+   (a swipe never does); a tab is a full 44 px tall and
+   as wide as the row at most; only the active one shows its ×, so a
+   neighbour's × is never what is at the edge. Tabs past an edge fade out
+   there, as on a laptop. */
+@media (max-width: 599px), (max-width: 899px) and (pointer: coarse) {
   .tabs-row .tabs {
-    scroll-snap-type: x mandatory;
     padding: 0;
     align-items: stretch;
   }
-  /* The active tab is at the start, so nothing is cut at the left: no
-     fade there. At the right the fade falls on the next tab's first 24 px,
-     never on the active one. */
-  .tabs-row .tabs[data-more-left] {
-    --fade-l: 0px;
-  }
-  .tabs-row .tabs[data-more-right] {
-    --fade-r: var(--sp-6);
+  /* A tab cut at either edge, wherever a slide left the row, fades out
+     over 32 px there: a cut name reads as more this way, not as a stray
+     word against the buttons. */
+  .tabs-row .tabs {
+    --edge-l: var(--sp-7);
+    --edge-r: var(--sp-7);
   }
   .tab {
     height: auto;
@@ -1820,27 +1824,24 @@ html.tab-dragging .tabs-row .tab {
   .tab:not(.active) .tab-x {
     display: none;
   }
-  /* Several tabs: one at a time, the row wide (TabStrip swipes between
-     them), the count beside it for the list; nothing peeks in, so no fade. */
-  .tabs-row.many .tab {
-    flex: 0 0 100%;
-    max-width: 100%;
-  }
-  .tabs-row.many .tabs {
-    -webkit-mask-image: none;
-    mask-image: none;
-  }
   /* The tab in view, with one tab or several: the row wide up to the
      buttons (8 px clear of the next one's target), the same lead either
      way so nothing moves when a second opens, the title taking all the
-     room there is (and fading out at its end when longer still). */
+     room there is (and fading out at its end when longer still). Its
+     icon, title and × keep the spacing of the tabs beside it: 12 px
+     before the icon, 8 px after it, and the × glyph well clear of the
+     tab's end. */
   .tabs-row .tab.active {
     gap: 0;
-    padding: 0 0 0 var(--sp-2);
+    padding: 0 var(--sp-1) 0 var(--sp-3);
+  }
+  /* The tab in use may take the whole row, so its title shows whole; the
+     others are a slide away. One tab alone fills the row. */
+  .tabs-row .tab.active {
+    max-width: 100%;
   }
   .tabs-row:not(.many) .tab.active {
     flex: 1 1 auto;
-    max-width: 100%;
   }
   .tabs-row:not(.many) .tabs {
     margin-right: var(--sp-2);
@@ -1848,18 +1849,15 @@ html.tab-dragging .tabs-row .tab {
   .tabs-row .tab.active .ellipsis {
     flex: 1 1 auto;
   }
-  .tab.active .file-icon,
-  .tab.active .agent-icon {
-    margin-right: var(--sp-1);
-  }
-  .tab.active .tab-warn {
-    margin-right: calc(var(--sp-1) + (var(--icon) - var(--mark)) / 2);
-  }
-  /* The ×: its whole 44 px target at the tab's end, beside the title and
-     never over it (a tap at a title's end closed the tab), the glyph at
-     the end. */
-  .tabs-row .tab.active .tab-x {
-    justify-content: flex-end;
+  /* The × keeps its whole 44 px target at the tab's end, beside the
+     title and never over it (a tap at a title's end closed the tab), the
+     glyph in its middle, so about 20 px clear of the tab's end. */
+}
+/* With a mouse the × is a 20 px square, so the tab keeps the laptop's
+   10 px after it. */
+@media (max-width: 599px) and (pointer: fine) {
+  .tabs-row .tab.active {
+    padding-right: calc(var(--sp-2) + var(--sp-half));
   }
 }
 /* The editor's column: the panes side by side, and under them (on a
@@ -4823,40 +4821,6 @@ button[data-tip] {
   margin-top: 0;
 }
 
-/* The Dictation panel (Dictation.tsx): the services as a row of choices,
-   Save and Remove side by side. */
-.dictation-services,
-.dictation-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-.dictation-form a {
-  color: var(--cobalt);
-  text-decoration: underline;
-}
-
-/* The composer's mic while it records: red, breathing; dimmed while the
-   service turns the recording into text. */
-.cbtn.mic.recording,
-.cbtn.mic.recording:hover {
-  color: var(--destructive);
-  animation: mic-breathe 1.4s ease-in-out infinite;
-}
-.cbtn.mic.sending {
-  opacity: 0.5;
-}
-@keyframes mic-breathe {
-  50% {
-    opacity: 0.45;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cbtn.mic.recording {
-    animation: none;
-  }
-}
-
 /* The build, at the foot of the Open project sheet: the one place it shows. */
 .sheet-version {
   margin-right: auto;
@@ -6033,7 +5997,7 @@ button[data-tip] {
   mask-image: linear-gradient(to left, #000 calc(100% - 12px), transparent);
 }
 /* A laptop: the tab in use may take more room before it is cut. */
-@media (min-width: 900px) {
+@media (min-width: 900px), (min-width: 600px) and (pointer: fine) {
   .tab.active {
     max-width: min(18.75rem, 50vw);
   }

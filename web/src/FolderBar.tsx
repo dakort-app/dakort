@@ -8,8 +8,7 @@ import { api, HTTPError, postJSON } from './api'
 import { cliLabel, cliSays, refreshConfig, releasesURL, useConfig, type CLI, type CLIUpdate } from './config'
 import { StreamDot } from './Home'
 import { Mark } from './mark'
-import { DictationPanel } from './Dictation'
-import { ChevronDownIcon, CloseIcon, CopyIcon, DevicesIcon, FoldWorkIcon, Icon, MicIcon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, SidebarIcon, SoundIcon, TerminalIcon, TrashIcon, UpdateIcon } from './icons'
+import { ChevronDownIcon, CloseIcon, CopyIcon, DevicesIcon, FoldWorkIcon, Icon, MoonIcon, PencilIcon, PlusIcon, ProjectIcon, SettingsIcon, SidebarIcon, SoundIcon, TerminalIcon, TrashIcon, UpdateIcon } from './icons'
 import { copyText } from './clip'
 import { keepInView } from './PopMenu'
 import { busy, tasksTitle, working } from './live'
@@ -531,11 +530,8 @@ export function SettingsMenu({ onDevices, children }: { onDevices: () => void; c
   const sound = usePickedSound()
   const volume = useSoundVolume()
   const devices = () => (close(), onDevices())
-  const [dictation, setDictation] = useState(false)
-  const openDictation = () => (close(), setDictation(true))
   return (
     <>
-      {dictation && createPortal(<DictationPanel onClose={() => setDictation(false)} />, document.body)}
       <Slot.Root aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
         {children}
       </Slot.Root>
@@ -611,14 +607,6 @@ export function SettingsMenu({ onDevices, children }: { onDevices: () => void; c
                 <li className="item" role="button" tabIndex={0} onClick={devices} onKeyDown={activate(devices)}>
                   <DevicesIcon />
                   <div className="item-main">Other devices</div>
-                  <Icon name="chevron-right" sm className="faint" />
-                </li>
-                <li className="item" role="button" tabIndex={0} onClick={openDictation} onKeyDown={activate(openDictation)}>
-                  <MicIcon />
-                  <div className="item-main">
-                    <div className="item-title">Dictation</div>
-                    <div className="faint small">Speak instead of typing, through a service of your choice</div>
-                  </div>
                   <Icon name="chevron-right" sm className="faint" />
                 </li>
                 <UpdateRow name="claude" />

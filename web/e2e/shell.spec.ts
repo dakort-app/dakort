@@ -954,13 +954,12 @@ test('the app is installable, and an old service worker is removed', async ({ br
   }
 })
 
-// The phone's tab row (the owner's "lth": a neighbour cut to its last
-// letters at the left edge). With several tabs it shows the active one
-// whole, the row wide, and nothing else; a swipe shows the next one; a
-// title too long for its tab fades out at its end. Every
-// control in the header is a 44 px target. File tabs, so no session but
-// the first is needed.
-test('the phone tab row never cuts a tab at its left edge; header targets are 44 px', async ({ page }, info) => {
+// The phone's tab row slides freely and only a tap picks a tab. The
+// active tab shows whole; a tab cut at either edge fades out there (the
+// owner's "lth" was a neighbour cut hard at the left); a title too long
+// for its tab fades out at its end. Every control in the header is a
+// 44 px target. File tabs, so no session but the first is needed.
+test('the phone tab row slides freely, a swipe never picks a tab; header targets are 44 px', async ({ page }, info) => {
   test.skip(info.project.name === 'desktop', 'the phone row')
   const s = await openSession(page, (l) => l[0])
   const ids = [s.id, ...['a-rather-long-file-name-for-the-strip.md', 'notes.md', 'another-long-name-to-cut-off.ts', 'x.go'].map((n) => 'f:madetest-' + n)]
@@ -980,39 +979,34 @@ test('the phone tab row never cuts a tab at its left edge; header targets are 44
           ellipsis: getComputedStyle(title).textOverflow,
         }
       })
-      const a = el.querySelector('.tab.active')!.getBoundingClientRect()
-      return { tabs, fade: getComputedStyle(el).webkitMaskImage || getComputedStyle(el).maskImage, activeClear: s.right - a.right, more: el.hasAttribute('data-more-right') }
+      return { tabs, fade: getComputedStyle(el).webkitMaskImage || getComputedStyle(el).maskImage, snap: getComputedStyle(el).scrollSnapType, scrollLeft: el.scrollLeft }
     })
   for (const active of [ids[2], ids[4], ids[3]]) {
     await seedTabs(page, s.folder!, { ids, active })
     await page.reload()
     await expect(page.locator('.tab.active')).toHaveAttribute('data-tab', active)
     await page.waitForTimeout(300) // titles arrive, the row settles
-    const { tabs, fade, activeClear } = await look()
-    // With several tabs one shows at a time, the row wide: nothing peeks in
-    // beside the count (a lone faded icon read as a disabled button), so
-    // there is nothing to fade either.
-    expect(tabs.filter((t) => t.seen).map((t) => t.id)).toEqual([active])
-    expect(Math.abs(activeClear)).toBeLessThan(1)
-    expect(fade).not.toContain('gradient')
+    const { tabs, fade, snap } = await look()
+    expect(snap === '' || snap === 'none', 'the row does not snap').toBe(true)
     for (const t of tabs.filter((t) => t.seen)) {
-      expect(t.cutLeft, `${t.id} cut at the left edge`).toBe(false)
       if (t.titleCut) expect(t.ellipsis, `${t.id}'s title cut without its end fading`).toBe('clip')
     }
     expect(tabs.find((t) => t.id === active)).toMatchObject({ seen: true, cutLeft: false, cutRight: false })
-    if (tabs.some((t) => t.seen && t.cutRight)) expect(fade, 'a tab cut at the right edge fades out').toContain('gradient')
+    if (tabs.some((t) => t.seen && (t.cutRight || t.cutLeft))) expect(fade, 'a tab cut at an edge fades out').toContain('gradient')
   }
-  // A swipe (a touch, then the row moves) comes to rest on the next tab,
-  // whole, and shows it. A scroll with no touch, as WebKit's on reload,
-  // never picks a tab: the three reloads above would have switched it.
+  // A swipe (a touch, then the row moves) leaves the row where the finger
+  // left it and the tab in use as it was; a tap on another tab picks it.
   await strip.evaluate((el) => {
+    el.scrollLeft = 0
     el.dispatchEvent(new Event('touchstart', { bubbles: true }))
     el.scrollBy({ left: 60 })
   })
-  await expect(page.locator('.tab.active')).toHaveAttribute('data-tab', ids[4])
-  await page.waitForTimeout(300)
-  for (const t of (await look()).tabs.filter((t) => t.seen)) expect(t.cutLeft, `${t.id} cut at the left edge after a swipe`).toBe(false)
+  await page.waitForTimeout(500)
+  await expect(page.locator('.tab.active')).toHaveAttribute('data-tab', ids[3])
+  expect((await look()).scrollLeft, 'the row stays where the swipe left it').toBeGreaterThan(50)
   await page.screenshot({ path: 'test-results/phone-tab-row.png' })
+  await page.locator(`[data-tab="${ids[4]}"]`).tap()
+  await expect(page.locator('.tab.active')).toHaveAttribute('data-tab', ids[4])
 
   // Every control in the header: the sidebar, the shown tab's ×, the tab
   // count (which one of how many), history, new session.
@@ -1048,6 +1042,20 @@ test('the phone tab row never cuts a tab at its left edge; header targets are 44
   // end shows the tab, it does not close it.
   const titleEnd = await page.locator('.tab.active .ellipsis').evaluate((el) => el.getBoundingClientRect().right)
   expect((await page.locator('.tab.active .tab-x').boundingBox())!.x).toBeGreaterThanOrEqual(titleEnd - 0.5)
+
+  // Its icon, title and × are spaced as on the tabs beside it: 12 px
+  // before the icon, 8 px from icon to title, the × glyph clear of the end.
+  const gaps = await page.locator('.tab.active').evaluate((t) => {
+    const box = t.getBoundingClientRect()
+    const icon = t.querySelector('.agent-icon, .file-icon')!.getBoundingClientRect()
+    const r = document.createRange()
+    r.selectNodeContents(t.querySelector('.ellipsis')!)
+    const x = t.querySelector('.tab-x svg')!.getBoundingClientRect()
+    return { lead: icon.left - box.left, icon: r.getBoundingClientRect().left - icon.right, end: box.right - x.right }
+  })
+  expect(gaps.lead).toBeGreaterThanOrEqual(11.5)
+  expect(gaps.icon).toBeGreaterThanOrEqual(7.5)
+  expect(gaps.end).toBeGreaterThanOrEqual(10)
 
   // One tab: no count, and its × is there, 44 px.
   await seedTabs(page, s.folder!, { ids: [s.id], active: s.id })
@@ -1379,62 +1387,4 @@ test('the phone drawer and composer line up with their edges', async ({ page, is
   expect([r.top, r.bottom], 'drawer reaches the screen edges').toEqual([0, 0])
   expect(new Set(r.icon).size, `icon centres ${r.icon}`).toBe(1)
   expect(new Set(r.name).size, `name edges ${r.name}`).toBe(1)
-})
-
-// Dictation: set up in Settings, then the composer's mic records and the
-// service's text lands at the caret. The microphone and the recorder are
-// stand-ins (a check has no voice), and so is the service's answer; the
-// settings are the test server's own.
-test('dictation is set up in Settings and the mic puts the words in the box', async ({ page }, info) => {
-  test.skip(info.project.name !== 'desktop', 'the mic needs a secure page; a phone reaches the laptop over plain http')
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [] }) } })
-    class FakeRecorder {
-      state = 'inactive'
-      mimeType = 'audio/webm'
-      ondataavailable: ((e: { data: Blob }) => void) | null = null
-      onstop: (() => void) | null = null
-      constructor(public stream: MediaStream) {}
-      static isTypeSupported = (t: string) => t === 'audio/webm'
-      start() {
-        this.state = 'recording'
-      }
-      stop() {
-        this.state = 'inactive'
-        this.ondataavailable?.({ data: new Blob(['sound'], { type: 'audio/webm' }) })
-        this.onstop?.()
-      }
-    }
-    ;(window as any).MediaRecorder = FakeRecorder
-  })
-  let sentType = ''
-  await page.route('**/api/dictate', async (route) => {
-    sentType = route.request().headers()['content-type']
-    await route.fulfill({ json: { text: 'hello from the mic' } })
-  })
-  await page.request.post('/api/dictation', { data: { service: 'groq', clearKey: true } })
-  await openSession(page, (l) => l[0])
-  const mic = page.getByRole('button', { name: 'Dictate', exact: true })
-  await expect(mic, 'no mic before a service is set up').toHaveCount(0)
-
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.locator('.settings-sheet').getByRole('button', { name: /^Dictation/ }).click()
-  const panel = page.getByRole('dialog', { name: 'Dictation' })
-  await expect(panel.getByRole('link', { name: 'Get a Groq key' })).toHaveAttribute('href', 'https://console.groq.com/keys')
-  await panel.getByRole('radio', { name: 'Other' }).click()
-  await panel.getByRole('textbox', { name: 'Address' }).fill('http://127.0.0.1:9/v1')
-  await panel.getByRole('button', { name: 'Save' }).click()
-  await expect(panel).toContainText('Saved.')
-  await panel.getByRole('button', { name: 'Close' }).click()
-
-  const box = page.locator('.composer-box textarea')
-  await box.fill('Fix')
-  await mic.click()
-  await expect(page.getByRole('button', { name: 'Stop dictating', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.waitForTimeout(700) // a clip under half a second is dropped
-  await page.getByRole('button', { name: 'Stop dictating', exact: true }).click()
-  await expect(box).toHaveValue('Fix hello from the mic')
-  expect(sentType).toBe('audio/webm')
-  await box.fill('')
-  await page.request.post('/api/dictation', { data: { service: 'groq', clearKey: true } })
 })

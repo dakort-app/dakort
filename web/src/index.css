@@ -11,6 +11,12 @@
 /* The theme follows the data-theme attribute theme.ts sets on <html>. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
+/* The phone's tab row: a touch screen under 900 px, or any window under
+   600 px. A laptop window between keeps the laptop's tab strip. The
+   rest of the phone layout (the explorer as a drawer, one pane) still
+   starts under 900 px. */
+@custom-variant phone-tabs (@media (max-width: 599px), (max-width: 899px) and (pointer: coarse));
+
 /* Stone and Dakort's green on shadcn's variables: one warm-stone grey
    family in both themes, the mark's green the one accent (primary): the
    mark's own lime with its ink on it in the dark, a deeper olive of the

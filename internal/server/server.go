@@ -112,7 +112,6 @@ type Config struct {
 	Password   string          // the password hash's file; no password login when empty
 	Trash      string          // where deleted sessions go; deleting is off when empty
 	Settings   string          // per-session model, effort, mode, Ultracode; memory only when empty
-	Dictation  string          // the dictation service and its key (dictate.go); memory only when empty
 	PingEvery  time.Duration   // pingEvery when zero
 	Restart    func()          // called once no turn runs after POST /api/restart; that route is off when nil
 	Compact    CompactConfig   // idle compaction (compact.go); off unless On
@@ -137,8 +136,7 @@ type Server struct {
 	seen   *seenStore
 	tabs   *tabStore
 	pw     *passwords
-	dict   *dictStore // the dictation service (dictate.go)
-	pairs  pairCodes  // one-time QR logins (pair.go)
+	pairs  pairCodes // one-time QR logins (pair.go)
 	trash  string
 	ping   time.Duration
 
@@ -180,7 +178,7 @@ func New(c Config) *Server {
 	}
 	s := &Server{token: c.Token,
 		idx: c.Index, assets: c.Assets, hub: newHub(), stop: make(chan struct{}),
-		store: loadFolders(c.Folders), moves: loadMoves(c.Moves), seen: loadSeen(c.Seen), tabs: loadTabs(c.Tabs), ping: c.PingEvery, pw: &passwords{file: c.Password}, dict: loadDictation(c.Dictation), trash: c.Trash, restart: c.Restart}
+		store: loadFolders(c.Folders), moves: loadMoves(c.Moves), seen: loadSeen(c.Seen), tabs: loadTabs(c.Tabs), ping: c.PingEvery, pw: &passwords{file: c.Password}, trash: c.Trash, restart: c.Restart}
 	s.hub.build = c.Version
 	s.ui = &uiServer{}
 	if c.UIDir == "" {
@@ -288,9 +286,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/files/create", s.createFile)
 	mux.HandleFunc("POST /api/files/reveal", s.revealFile)
 	mux.HandleFunc("GET /api/here", s.here)
-	mux.HandleFunc("GET /api/dictation", s.dictationState)
-	mux.HandleFunc("POST /api/dictation", s.dictationSet)
-	mux.HandleFunc("POST /api/dictate", s.dictate)
 	mux.HandleFunc("GET /api/files/archive", s.archiveFile)
 	mux.HandleFunc("GET /api/files/synctex/view", s.syncView)
 	mux.HandleFunc("GET /api/files/synctex/edit", s.syncEdit)

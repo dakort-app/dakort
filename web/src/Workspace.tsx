@@ -207,6 +207,15 @@ export function Workspace({ folder }: { folder: string }) {
   useEffect(() => {
     if (!wide()) setFilesState(false)
   }, [folder])
+  // A laptop window narrowed past the line: the sidebar it showed would
+  // open as the drawer over the chat, so it closes; widened again, the
+  // sidebar comes back as it was.
+  const wasWide = useRef(isWide)
+  useEffect(() => {
+    if (wasWide.current === isWide) return
+    wasWide.current = isWide
+    setFilesState(isWide && explorerShown())
+  }, [isWide])
 
   // The bar between the explorer and the editor drags the explorer's width
   // (laptop only; on a phone the explorer is a drawer). Double-click resets.
@@ -648,7 +657,7 @@ export function Workspace({ folder }: { folder: string }) {
               {!files && <ActivityDot st={otherActivity} />}
             </Button>
           )}
-          <TabStrip ids={v.ids.join(',')} active={v.active} onPick={(id) => select(id)}>
+          <TabStrip ids={v.ids.join(',')} active={v.active}>
             {v.ids.map((id) => {
               const st = tabState(id)
               return (
@@ -1313,41 +1322,15 @@ function byDay(list: Session[]): [string, Session[]][] {
 // tab fully into view, one tab a click. A plain wheel scrolls the row too
 // (Shift+wheel always did). ids changes with the tabs, to measure again.
 //
-// On a phone the row snaps: a swipe always comes to rest with a tab's
-// start at the row's start, and the active tab is put there, so no tab
-// shows cut at the left edge (a neighbour once showed as "lth" or a lone
-// ×). The row fades out at an edge with more tabs past it. A spacer after
-// the last tab, only when the tabs overflow, lets the last one come to
-// the start as well.
-//
-// With more than one tab a phone shows one tab at a time, the whole row
-// wide: a swipe brings the next one in and shows it (as a phone browser's
-// address bar does), and the count beside the row opens the list. A
-// neighbour peeking in at the edge read as a disabled button.
-function TabStrip({ ids, active, onPick, children }: { ids: string; active: string; onPick: (id: string) => void; children: ReactNode }) {
+// On a phone the row slides freely under a finger and only a tap picks a
+// tab: a swipe never switches tabs. The row fades out at an edge with
+// more tabs past it, and the count beside the row opens the list.
+function TabStrip({ ids, active, children }: { ids: string; active: string; children: ReactNode }) {
   const strip = useRef<HTMLElement>(null)
-  const end = useRef<HTMLSpanElement>(null)
   const [beyond, setBeyond] = useState({ left: false, right: false })
   // Where the row was put for the active tab: a resize puts it there again,
-  // unless a swipe has moved the row since.
+  // unless the row has been scrolled since.
   const placed = useRef(-1)
-  const settle = useRef(0)
-  // A touch on the row since its last settle: only a swipe picks a tab.
-  // A scroll the browser makes itself (WebKit puts the row back where it
-  // was on reload) is answered by revealing the tab in use.
-  const swiped = useRef(false)
-  const narrow = () => !wide()
-  const fit = () => {
-    const el = strip.current
-    const sp = end.current
-    if (!el || !sp) return
-    const all = [...el.querySelectorAll<HTMLElement>('[data-tab]')]
-    const last = all.at(-1)
-    if (!narrow() || !last) return void (sp.style.width = '0px')
-    const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0
-    const tabsEnd = last.offsetLeft + last.offsetWidth
-    sp.style.width = tabsEnd + pad > el.clientWidth ? Math.max(0, el.clientWidth - last.offsetWidth - 2 * pad) + 'px' : '0px'
-  }
   const measure = () => {
     const el = strip.current
     if (!el) return
@@ -1358,23 +1341,27 @@ function TabStrip({ ids, active, onPick, children }: { ids: string; active: stri
       // Its direction as laid out (dir="auto"), for the fade at its end.
       t.toggleAttribute('data-rtl', getComputedStyle(t).direction === 'rtl')
     }
-    const spacer = end.current?.offsetWidth ?? 0
     const left = el.scrollLeft > 1
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - spacer - 1
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
     setBeyond((h) => (h.left === left && h.right === right ? h : { left, right }))
   }
-  // The active tab in full view: at the row's start on a phone, the
-  // nearest end on a laptop.
+  // The active tab in full view, the row moved to its nearest end, and
+  // clear of the fade at an edge with more tabs past it (its × once faded
+  // out at the right). The first and last tabs go to the very end.
   const reveal = () => {
     const el = strip.current
     const t = el?.querySelector<HTMLElement>('.tab.active')
     if (!el || !t) return
-    if (narrow()) {
-      const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0
-      el.scrollLeft = t.offsetLeft - pad
-      placed.current = el.scrollLeft
-    } else if (t.offsetLeft < el.scrollLeft) el.scrollLeft = t.offsetLeft
-    else if (t.offsetLeft + t.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = t.offsetLeft + t.offsetWidth - el.clientWidth
+    const cs = getComputedStyle(el)
+    const all = el.querySelectorAll('[data-tab]')
+    const l = t === all[0] ? 0 : parseFloat(cs.getPropertyValue('--edge-l')) || 0
+    const r = t === all[all.length - 1] ? 0 : parseFloat(cs.getPropertyValue('--edge-r')) || 0
+    // Too wide for the room between the fades (a phone's tab in use may
+    // take the whole row): centred, so neither end is cut more.
+    if (t.offsetWidth + l + r > el.clientWidth) el.scrollLeft = t.offsetLeft - (el.clientWidth - t.offsetWidth) / 2
+    else if (t.offsetLeft - l < el.scrollLeft) el.scrollLeft = t.offsetLeft - l
+    else if (t.offsetLeft + t.offsetWidth + r > el.scrollLeft + el.clientWidth) el.scrollLeft = t.offsetLeft + t.offsetWidth + r - el.clientWidth
+    placed.current = el.scrollLeft
   }
   // A tab is as wide as its title, which is rarely a whole number of
   // pixels: every tab after it then sits between two screen pixels and the
@@ -1392,7 +1379,6 @@ function TabStrip({ ids, active, onPick, children }: { ids: string; active: stri
   }
   useLayoutEffect(() => {
     wholePx()
-    fit()
     reveal()
     measure()
   }, [ids, active])
@@ -1405,7 +1391,6 @@ function TabStrip({ ids, active, onPick, children }: { ids: string; active: stri
     const ro = new ResizeObserver(() => {
       const still = placed.current < 0 || Math.abs(el.scrollLeft - placed.current) < 2
       wholePx()
-      fit()
       if (still) reveal() // titles arrive and widen their tabs
       measure()
     })
@@ -1448,7 +1433,7 @@ function TabStrip({ ids, active, onPick, children }: { ids: string; active: stri
   return (
     <>
       {over && (
-        <Button variant="ghost" size="icon-sm" className="tab-arrow max-[899px]:hidden" disabled={!beyond.left} onClick={() => stepTabs(-1)} aria-label="Show the tab before" title="Earlier tabs">
+        <Button variant="ghost" size="icon-sm" className="tab-arrow phone-tabs:hidden" disabled={!beyond.left} onClick={() => stepTabs(-1)} aria-label="Show the tab before" title="Earlier tabs">
           <ChevronIcon flip />
         </Button>
       )}
@@ -1459,31 +1444,15 @@ function TabStrip({ ids, active, onPick, children }: { ids: string; active: stri
         ref={strip}
         data-more-left={beyond.left || undefined}
         data-more-right={beyond.right || undefined}
-        onTouchStart={() => (swiped.current = true)}
-        onScroll={() => {
-          measure()
-          // A swipe that comes to rest on another tab, on a phone, shows it.
-          const el = strip.current
-          clearTimeout(settle.current)
-          if (!el || !narrow() || ids.indexOf(',') < 0) return
-          settle.current = window.setTimeout(() => {
-            if (Math.abs(el.scrollLeft - placed.current) < 2) return
-            if (!swiped.current) return reveal()
-            swiped.current = false
-            const at = [...el.querySelectorAll<HTMLElement>('[data-tab]')].find((t) => Math.abs(t.offsetLeft - el.scrollLeft) < t.offsetWidth / 2)
-            if (at?.dataset.tab && at.dataset.tab !== active) onPick(at.dataset.tab)
-            else reveal()
-          }, 140)
-        }}
+        onScroll={measure}
         onWheel={(e) => {
           if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY
         }}
       >
         {children}
-        <span className="tabs-end" ref={end} aria-hidden="true" />
       </nav>
       {over && (
-        <Button variant="ghost" size="icon-sm" className="tab-arrow max-[899px]:hidden" disabled={!beyond.right} onClick={() => stepTabs(1)} aria-label="Show the tab after" title="Later tabs">
+        <Button variant="ghost" size="icon-sm" className="tab-arrow phone-tabs:hidden" disabled={!beyond.right} onClick={() => stepTabs(1)} aria-label="Show the tab after" title="Later tabs">
           <ChevronIcon />
         </Button>
       )}

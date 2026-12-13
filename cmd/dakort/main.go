@@ -124,6 +124,10 @@ func main() {
 	} else {
 		cfg, cache = moved(cfg, "dakort"), moved(cache, "dakort")
 	}
+	// Dictation went through a speech-to-text service once, with the
+	// person's key saved in this one file. It is the browser's own listener
+	// now, and a key nothing reads should not stay on the disk.
+	os.Remove(filepath.Join(cfg, "dictation.json"))
 	tokenPath := filepath.Join(cfg, "token")
 	token, err := server.LoadToken(tokenPath)
 	if err != nil {
@@ -150,7 +154,6 @@ func main() {
 		Password:   filepath.Join(cfg, "password.json"),
 		Trash:      filepath.Join(cache, "trash"),
 		Settings:   filepath.Join(cfg, "sessions.json"),
-		Dictation:  filepath.Join(cfg, "dictation.json"),
 		Compact:    server.CompactConfig{On: *idleCompact},
 		Release:    server.ReleaseConfig{On: true, Auto: *autoUpdate && *service, Update: autoUpdater(addrs[0], *data)},
 		CLIUpdate:  server.CLIUpdateConfig{On: *autoUpdate && *service},

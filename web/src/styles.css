@@ -2662,12 +2662,35 @@ button[data-tip] {
 /* Above the box: background tasks as chips, messages queued while a turn
    runs, processes earlier turns left running. Every stop and take-back is
    a 44 px target on a touch screen (a 28 px shape inside a transparent
-   border), 32 px with a mouse. */
+   border), 32 px with a mouse. The chips keep to one row that scrolls
+   sideways, faded at an edge with more past it (2026-12-13: seven agents
+   wrapped to four rows over the conversation). */
 .tasks {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  --fade-l: 0px;
+  --fade-r: 0px;
+}
+.tasks::-webkit-scrollbar {
+  display: none;
+}
+.tasks[data-more-left],
+.tasks[data-more-right] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+}
+.tasks[data-more-left] {
+  --fade-l: var(--sp-7);
+}
+.tasks[data-more-right] {
+  --fade-r: var(--sp-7);
+}
+.tasks > .task {
+  flex: none;
 }
 /* The chips float over the end of the conversation (2026-12-09:
    the band behind them hid the last lines). The transcript's end
@@ -3809,6 +3832,92 @@ button[data-tip] {
   .perm-buttons {
     justify-content: flex-end;
   }
+}
+/* Claude's questions (QuestionCard.tsx): the approval card's frame in the
+   accent's wash, not the warning's, since nothing is about to run. Each
+   option is a row with its label over its description; the chosen ones
+   take an accent edge. */
+.perm-card.ask,
+.perm-card.ask .perm-buttons {
+  background: var(--accent-soft);
+}
+.perm-card.ask .perm-mark {
+  color: var(--cobalt);
+}
+.ask-q {
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.ask-q legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+  padding: 0;
+  margin-bottom: var(--sp-1);
+}
+.ask-head {
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--text-2);
+  font-size: var(--t-xs);
+  font-weight: 500;
+}
+.ask-text {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.ask-hint {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+}
+.ask-options {
+  display: grid;
+  gap: var(--sp-1);
+}
+.ask-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-half);
+  min-height: var(--touch);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+@media (pointer: fine) {
+  .ask-option {
+    min-height: 0;
+    padding: var(--sp-1) var(--sp-3);
+  }
+  .ask-option:hover {
+    border-color: var(--line-strong);
+  }
+}
+.ask-option[aria-pressed='true'] {
+  border-color: var(--cobalt);
+  box-shadow: inset 0 0 0 1px var(--cobalt);
+}
+.ask-option:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.ask-label {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.ask-desc {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
 }
 .filter-row {
   display: flex;

@@ -1820,6 +1820,69 @@ test('tool runs, diffs, code blocks and approvals are full size', async ({ page 
   await page.unroute(tail)
 })
 
+// Claude's AskUserQuestion is asked, not approved: its questions and
+// options as rows, Answer waiting until each has a choice, Other taking
+// words of one's own, several picks joined when allowed. The answers go
+// back keyed by question text; the server's reply is faked.
+test('a question from Claude is answered with its options', async ({ page }, info) => {
+  const phone = info.project.name !== 'desktop'
+  const s = await openSession(page, (l) => l.filter((x) => x.provider !== 'codex' && !x.heldBy)[0] ?? l[0])
+  const play = (ev: object) => page.evaluate((ev) => (window as any).dakort.stream.onEvent(ev), ev)
+  const bodies: Record<string, unknown>[] = []
+  await page.route('**/api/sessions/*/permissions/*', (route) => {
+    bodies.push(route.request().postDataJSON())
+    return route.fulfill({ json: {} })
+  })
+  await play({ type: 'turn', session: s.id, state: 'running' })
+  await play({
+    type: 'permission',
+    session: s.id,
+    permission: {
+      id: 'madetest-ask',
+      tool: 'AskUserQuestion',
+      input: {
+        questions: [
+          { question: 'Which colour?', header: 'Colour', multiSelect: false, options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cool' }] },
+          { question: 'Which sizes?', header: 'Sizes', multiSelect: true, options: [{ label: 'Small' }, { label: 'Large' }] },
+        ],
+      },
+    },
+  })
+  const card = page.locator('.perm-card.ask')
+  await expect(card).toContainText('Claude asks')
+  await expect(card).not.toContainText('"questions"')
+  await expect(card.locator('.ask-text')).toHaveText(['Which colour?', 'Which sizes?'])
+  const answer = card.getByRole('button', { name: 'Answer', exact: true })
+  await expect(answer).toBeDisabled()
+  const opt = (name: RegExp) => card.getByRole('button', { name })
+  await opt(/^Red/).click()
+  await opt(/^Blue/).click()
+  await expect(opt(/^Red/)).toHaveAttribute('aria-pressed', 'false')
+  await expect(opt(/^Blue/)).toHaveAttribute('aria-pressed', 'true')
+  await expect(answer).toBeDisabled()
+  // Picked Large first; sent in the options' order.
+  await opt(/^Large/).click()
+  await opt(/^Small/).click()
+  await expect(opt(/^Small/)).toHaveAttribute('aria-pressed', 'true')
+  await expect(answer).toBeEnabled()
+  if (phone) expect((await opt(/^Small/).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  // Other: its box, and Answer waits for words in it, even beside picks.
+  const sizesOther = card.getByRole('button', { name: /^Other/ }).nth(1)
+  await sizesOther.click()
+  await expect(answer).toBeDisabled()
+  await sizesOther.click()
+  await expect(answer).toBeEnabled()
+  await card.getByRole('button', { name: /^Other/ }).first().click()
+  await expect(answer).toBeDisabled()
+  await card.getByLabel('Your answer to: Which colour?').fill('Teal, please')
+  await answer.click()
+  expect(bodies).toEqual([{ allow: true, answers: { 'Which colour?': 'Teal, please', 'Which sizes?': 'Small, Large' } }])
+  await play({ type: 'permissionDone', session: s.id, requestId: 'madetest-ask' })
+  await play({ type: 'turn', session: s.id, state: 'done' })
+  await expect(card).toHaveCount(0)
+})
+
 // Away to another tab and back (2026-12-09: both came back at the end):
 // a conversation read up the page has that line where it was, and a long
 // draft its caret and view. Nothing is sent.

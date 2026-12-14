@@ -22,7 +22,7 @@
 //	                                           ?after=OFF       everything appended since OFF
 //	POST /api/sessions/{id}/send               a turn: {promptId, text, images, model, permissionMode, force, queue}
 //	POST /api/sessions/{id}/seen               {updated}: read up to there, on every device (seen.go)
-//	POST /api/sessions/{id}/permissions/{req}  {allow, message}
+//	POST /api/sessions/{id}/permissions/{req}  {allow, message, answers}
 //	POST /api/sessions/{id}/interrupt          stops the turn; answers {queued}: the queue, taken back (queue.go)
 //	POST /api/sessions/{id}/unqueue/{promptId} a queued message taken back (queue.go)
 //	POST /api/sessions/{id}/leftovers/{pid}/stop ends a process a turn left running (leftovers.go)
@@ -612,13 +612,14 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) permission(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Allow   bool   `json:"allow"`
-		Message string `json:"message"`
+		Allow   bool              `json:"allow"`
+		Message string            `json:"message"`
+		Answers map[string]string `json:"answers"` // AskUserQuestion's choices
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	err := s.runner.answer(r.PathValue("id"), r.PathValue("req"), req.Allow, req.Message)
+	err := s.runner.answer(r.PathValue("id"), r.PathValue("req"), req.Allow, req.Message, req.Answers)
 	s.reply(w, http.StatusOK)(struct{}{}, err)
 }
 

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { HTTPError, postJSON } from './api'
 import { Icon } from './icons'
+import { askQuestions, QuestionCard } from './QuestionCard'
 import { useStore } from './store'
 import { ProjectRoot } from './ToolView'
 import type { Permission } from './types'
@@ -17,6 +18,12 @@ const PermInput = lazy(() => import('./ToolBody').then((m) => ({ default: m.Perm
 // a reason with a denial; Codex's approvals carry none, so its Deny is
 // one tap.
 export function PermissionCard({ session, perm, more }: { session: string; perm: Permission; more: number }) {
+  const questions = askQuestions(perm)
+  if (questions) return <QuestionCard session={session} perm={perm} questions={questions} more={more} />
+  return <ApprovalCard session={session} perm={perm} more={more} />
+}
+
+function ApprovalCard({ session, perm, more }: { session: string; perm: Permission; more: number }) {
   const codex = useStore((s) => s.sessions.find((x) => x.id === session)?.provider === 'codex')
   const folder = useStore((s) => s.sessions.find((x) => x.id === session)?.folder) ?? ''
   const [why, setWhy] = useState('')

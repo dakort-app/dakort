@@ -141,10 +141,10 @@ type turn struct {
 	// turn in between, so such a process is held after every result and
 	// closed only once it has stayed quiet (closeIfIdle).
 	hadTasks bool
-	st       sessionSettings // what the process was started with or switched to
-	exited   chan struct{}   // closed once the turn is fully over
-	perms    map[string]bool
-	model    string // the model of the turn running, from its init
+	st       sessionSettings            // what the process was started with or switched to
+	exited   chan struct{}              // closed once the turn is fully over
+	perms    map[string]json.RawMessage // pending permission id -> the tool's input
+	model    string                     // the model of the turn running, from its init
 }
 
 type runner struct {
@@ -399,7 +399,7 @@ func (r *runner) reserve(session string, req sendRequest) (_ *turn, _ sendReply,
 	if session == "" {
 		session = newUUID()
 	}
-	t := &turn{session: session, promptID: req.PromptID, prompt: req.Text, idle: req.idle, open: true, unechoed: echoed(req), slot: true, exited: make(chan struct{}), perms: map[string]bool{}}
+	t := &turn{session: session, promptID: req.PromptID, prompt: req.Text, idle: req.idle, open: true, unechoed: echoed(req), slot: true, exited: make(chan struct{}), perms: map[string]json.RawMessage{}}
 	r.turns[session] = t
 	reply := sendReply{Session: session, PromptID: req.PromptID}
 	r.prompts[req.PromptID] = promptRecord{reply: reply, at: time.Now()}
@@ -768,7 +768,7 @@ func (r *runner) run(t *turn, proc process, msg agent.Message) {
 		case agent.KindPermission:
 			p := ev.Permission
 			r.mu.Lock()
-			t.perms[p.ID] = true
+			t.perms[p.ID] = p.Input
 			r.mu.Unlock()
 			r.hub.publish(Ev{Type: "permission", Session: s, Permission: &Permission{
 				ID: p.ID, Tool: p.Tool, Input: p.Input, Description: p.Description,
@@ -946,7 +946,7 @@ func (r *runner) stopTask(session, task string) error {
 func (r *runner) takePermission(t *turn, id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !t.perms[id] {
+	if _, ok := t.perms[id]; !ok {
 		return false
 	}
 	delete(t.perms, id)
@@ -954,14 +954,28 @@ func (r *runner) takePermission(t *turn, id string) bool {
 }
 
 // answer allows or denies a pending permission. The first answer wins; a
-// second, from another device, gets 409.
-func (r *runner) answer(session, requestID string, allow bool, message string) error {
+// second, from another device, gets 409. answers, for Claude's
+// AskUserQuestion, maps each question's text to the chosen label (labels
+// joined by ", " when several may be chosen, or the person's own words);
+// it goes back inside the tool's input, which is where the CLI reads it.
+// Allowed without it, the tool tells Claude the questions went unanswered.
+func (r *runner) answer(session, requestID string, allow bool, message string, answers map[string]string) error {
 	r.mu.Lock()
 	t := r.turns[session]
 	var proc process
-	if t != nil && t.proc != nil && t.perms[requestID] {
-		proc = t.proc
-		delete(t.perms, requestID) // first answer wins
+	var updated json.RawMessage
+	if t != nil && t.proc != nil {
+		if input, ok := t.perms[requestID]; ok {
+			if allow && len(answers) > 0 {
+				var err error
+				if updated, err = withAnswers(input, answers); err != nil {
+					r.mu.Unlock() // still pending: a plain answer can follow
+					return &httpError{status: 400, msg: err.Error()}
+				}
+			}
+			proc = t.proc
+			delete(t.perms, requestID) // first answer wins
+		}
 	}
 	r.mu.Unlock()
 	if proc == nil {
@@ -970,7 +984,7 @@ func (r *runner) answer(session, requestID string, allow bool, message string) e
 	var err error
 	decision := "allow"
 	if allow {
-		err = proc.Allow(requestID, nil)
+		err = proc.Allow(requestID, updated)
 	} else {
 		decision = "deny"
 		if message == "" {
@@ -987,6 +1001,20 @@ func (r *runner) answer(session, requestID string, allow bool, message string) e
 	}
 	r.hub.publish(Ev{Type: "permissionDone", Session: session, RequestID: requestID, Decision: decision})
 	return nil
+}
+
+// withAnswers returns the tool's input with an "answers" field added.
+func withAnswers(input json.RawMessage, answers map[string]string) (json.RawMessage, error) {
+	var v map[string]json.RawMessage
+	if err := json.Unmarshal(input, &v); err != nil || v == nil {
+		return nil, errors.New("answers given for a tool whose input is not an object")
+	}
+	a, err := json.Marshal(answers)
+	if err != nil {
+		return nil, err
+	}
+	v["answers"] = a
+	return json.Marshal(v)
 }
 
 // interrupt stops the session's turn. A stop that comes while the turn is

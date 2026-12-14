@@ -11,6 +11,7 @@ import { MenuOption, PopMenu } from './PopMenu'
 import { SlashMenu, useSlashMenu, type Command } from './SlashMenu'
 import { slashBlock } from './slashblock'
 import { ago } from './route'
+import { useEdges } from './edges'
 import { newPromptId, sendPrompt } from './send'
 import { ackedSession, addPending, collapse, dropPending, filesChanged, refreshLists, updatePending, useStore } from './store'
 import { tokens } from './Transcript'
@@ -915,6 +916,8 @@ function QueuedItem({ q, onTakeBack }: { q: { text: string; images?: number; err
 function Tasks({ session, who, model, onError }: { session: string; who: string; model: string; onError: (msg: string) => void }) {
   const tasks = useStore((s) => s.live.tasks[session])
   const [stopping, setStopping] = useState<string[]>([])
+  const row = useRef<HTMLDivElement>(null)
+  const { measure, attrs } = useEdges(row, [tasks?.length])
   if (!tasks?.length) return null
   const stop = async (task: string) => {
     setStopping((l) => [...l, task])
@@ -927,7 +930,18 @@ function Tasks({ session, who, model, onError }: { session: string; who: string;
     }
   }
   return (
-    <div className="tasks">
+    <div
+      ref={row}
+      className="tasks"
+      {...attrs}
+      onScroll={measure}
+      // A mouse wheel turns the row too, which a mouse could not reach
+      // otherwise (nothing else above the box scrolls up and down).
+      onWheel={(e) => {
+        const el = row.current
+        if (el && el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY
+      }}
+    >
       {tasks.map((k) => (
         <span key={k.id} className="task">
           <TaskChip task={k} who={who} model={model} />

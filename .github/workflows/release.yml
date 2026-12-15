@@ -79,7 +79,10 @@ jobs:
           $exe = "$dir\x\dakort.exe"
           if (-not (Test-Path $exe)) { throw 'dakort.exe is missing, likely quarantined on write' }
           Update-MpSignature -ErrorAction SilentlyContinue
-          "signatures $((Get-MpComputerStatus).AntivirusSignatureVersion)"
+          # The version is for the log only: the runner's status provider can
+          # fail to load (v0.2.6, three runs) while the scan below still runs,
+          # and the scan's own exit decides.
+          try { "signatures $((Get-MpComputerStatus).AntivirusSignatureVersion)" } catch { "signatures unknown: $_" }
           # Exit 0 is clean, 2 a threat, anything else no scan at all.
           & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $exe -DisableRemediation
           $scan = $LASTEXITCODE

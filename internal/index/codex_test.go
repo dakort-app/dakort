@@ -98,6 +98,35 @@ func TestCodexIndex(t *testing.T) {
 	}
 }
 
+// A rollout seen in the moment between Codex creating it and writing
+// session_meta: the next refresh reads the head again, so the session
+// gets its cwd and can be resumed (2026-12-14: it kept "no rows to
+// resume" for good).
+func TestCodexHeadReadAgainOnceWritten(t *testing.T) {
+	root := t.TempDir()
+	x := &index.Index{Root: filepath.Join(root, "projects"), Registry: filepath.Join(root, "sessions"),
+		CodexRoot: filepath.Join(root, "codex"), CodexIndex: filepath.Join(root, "session_index.jsonl")}
+	id := "01a27481-9ad1-7e12-b059-d063101a30a7"
+	path := filepath.Join(x.CodexRoot, "2026", "12", "14", "rollout-2026-12-14T05-23-01-"+id+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refresh(t, x)
+	if s, ok := x.Get(id); ok && s.Cwd != "" {
+		t.Fatalf("an empty rollout has a cwd: %+v", s)
+	}
+	appendLines(t, path,
+		codexMeta(id, "2026-12-14T12:23:01.882Z", `C:\work\a`),
+		codexPrompt("item-1", "2026-12-14T12:23:06.000Z", "read the statement"))
+	refresh(t, x)
+	if s := get(t, x, id); s.Cwd != `C:\work\a` || s.Title != "read the statement" {
+		t.Errorf("after session_meta: %+v", s)
+	}
+}
+
 // A guardian review is a thread Codex starts by itself, in its own rollout
 // (session_meta as written by 0.163.0, trimmed). It is not a session.
 func TestCodexSubagentHidden(t *testing.T) {

@@ -125,7 +125,6 @@ type turn struct {
 	open     bool         // a turn is announced and its done not yet published
 	unechoed bool         // a prompt was sent and the CLI has not echoed it yet
 	inits    int          // turns the process has started; settle tells a new one by it
-	slot     bool         // holds one of the runner's slots (a held process does not)
 	closing  bool         // the result is in; the process is exiting
 	held     bool         // between turns, kept alive for its background tasks
 	stopNext bool         // a stop came before the CLI took the prompt up: interrupt at its init
@@ -151,7 +150,6 @@ type runner struct {
 	hub          *hub
 	idx          *index.Index
 	clis         *cliPaths             // claude and codex; a send names what to install when missing
-	slots        chan struct{}         // caps concurrent CLI processes
 	onEnd        func()                // a turn ended: refresh the index
 	onTooOld     func(cli string) bool // a send found the CLI too old: update it, true when started (cliupdate.go)
 	mu           sync.Mutex
@@ -170,10 +168,9 @@ type promptRecord struct {
 	at    time.Time
 }
 
-func newRunner(h *hub, idx *index.Index, bin, codexBin string, maxTurns int, onEnd func()) *runner {
+func newRunner(h *hub, idx *index.Index, bin, codexBin string, onEnd func()) *runner {
 	return &runner{
 		hub: h, idx: idx, clis: newCLIPaths(bin, codexBin), onEnd: onEnd,
-		slots:   make(chan struct{}, maxTurns),
 		turns:   map[string]*turn{},
 		prompts: map[string]promptRecord{},
 		setting: map[string]sessionSettings{},
@@ -347,9 +344,11 @@ func (r *runner) rekey(t *turn, id string) string {
 	return id
 }
 
-// reserve claims the session and a process slot, or explains why not. A
+// reserve claims the session, or explains why not. There is no cap on
+// how many sessions run at once (2026-12-14: a cap of 3 refused a fourth
+// send). A
 // nil turn with a nil error is a duplicate send; reply is the original.
-// reuse is a held process taking the prompt: no new process or slot.
+// reuse is a held process taking the prompt: no new process.
 func (r *runner) reserve(session string, req sendRequest) (_ *turn, _ sendReply, reuse bool, _ error) {
 	deadline := time.Now().Add(exitWait)
 	r.mu.Lock()
@@ -371,7 +370,6 @@ func (r *runner) reserve(session string, req sendRequest) (_ *turn, _ sendReply,
 		if t.held && !t.open {
 			t.held, t.open, t.unechoed = false, true, echoed(req)
 			t.promptID, t.prompt, t.idle = req.PromptID, req.Text, req.idle
-			r.takeSlot(t)
 			reply := sendReply{Session: session, PromptID: req.PromptID}
 			r.prompts[req.PromptID] = promptRecord{reply: reply, at: time.Now()}
 			return t, reply, true, nil
@@ -391,15 +389,10 @@ func (r *runner) reserve(session string, req sendRequest) (_ *turn, _ sendReply,
 		}
 		r.mu.Lock()
 	}
-	select {
-	case r.slots <- struct{}{}:
-	default:
-		return nil, sendReply{}, false, &httpError{status: 503, msg: fmt.Sprintf("%d turns are already running; try again when one ends", cap(r.slots))}
-	}
 	if session == "" {
 		session = newUUID()
 	}
-	t := &turn{session: session, promptID: req.PromptID, prompt: req.Text, idle: req.idle, open: true, unechoed: echoed(req), slot: true, exited: make(chan struct{}), perms: map[string]json.RawMessage{}}
+	t := &turn{session: session, promptID: req.PromptID, prompt: req.Text, idle: req.idle, open: true, unechoed: echoed(req), exited: make(chan struct{}), perms: map[string]json.RawMessage{}}
 	r.turns[session] = t
 	reply := sendReply{Session: session, PromptID: req.PromptID}
 	r.prompts[req.PromptID] = promptRecord{reply: reply, at: time.Now()}
@@ -444,7 +437,7 @@ func (r *runner) sendHeld(t *turn, st sessionSettings, req sendRequest, cwd stri
 	}
 }
 
-// release frees the session and the slot. forget drops the prompt id too,
+// release frees the session. forget drops the prompt id too,
 // for a turn that never started, so the same send can be retried.
 func (r *runner) release(t *turn, forget bool) {
 	r.mu.Lock()
@@ -454,7 +447,6 @@ func (r *runner) release(t *turn, forget bool) {
 	if forget {
 		delete(r.prompts, t.promptID)
 	}
-	r.dropSlot(t)
 	r.mu.Unlock()
 	close(t.exited)
 }
@@ -472,29 +464,6 @@ func isEcho(echo, prompt string) bool {
 // theirs whenever it comes.
 func echoed(req sendRequest) bool {
 	return !strings.HasPrefix(strings.TrimSpace(req.Text), "/")
-}
-
-// A held process gives its slot back, so sessions waiting on long tasks
-// (a monitor can run for days) do not lock everyone else out of the cap.
-// It takes one again when a turn starts in it, if one is free; if none is,
-// the turn runs over the cap rather than be refused: it is already running.
-// Both are called with mu held.
-func (r *runner) takeSlot(t *turn) {
-	if t.slot {
-		return
-	}
-	select {
-	case r.slots <- struct{}{}:
-		t.slot = true
-	default:
-	}
-}
-
-func (r *runner) dropSlot(t *turn) {
-	if t.slot {
-		<-r.slots
-		t.slot = false
-	}
 }
 
 func (r *runner) forgetOldPrompts() {
@@ -697,7 +666,6 @@ func (r *runner) run(t *turn, proc process, msg agent.Message) {
 			t.open, t.held = true, false
 			t.inits++
 			t.model = ev.Model
-			r.takeSlot(t)
 			idle, stop := t.idle, t.stopNext
 			t.stopNext = false
 			r.mu.Unlock()
@@ -844,7 +812,7 @@ func (r *runner) run(t *turn, proc process, msg agent.Message) {
 }
 
 // holdOrClose ends a turn's run: the process is held while it has
-// background tasks (giving its slot back), else marked closing; it says
+// background tasks, else marked closing; it says
 // which. Called with mu held.
 func (r *runner) holdOrClose(t *turn) (keep bool) {
 	// A process that has had tasks is held too, with none left: closing
@@ -854,7 +822,6 @@ func (r *runner) holdOrClose(t *turn) (keep bool) {
 	keep = (len(t.tasks) > 0 || t.hadTasks) && !r.stopped
 	if keep {
 		t.held = true
-		r.dropSlot(t)
 		if len(t.tasks) == 0 {
 			go r.closeIfIdle(t, t.proc) // in case no turn follows after all
 		}

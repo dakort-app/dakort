@@ -59,8 +59,32 @@ export function followMoves(moves: Move[]) {
   }
   rekey('dakort.tabs:', folderKey)
   rekey('dakort.draft:new:')
+  const order = projectOrder()
+  if (order.some((p) => movedPath(p, moves) !== p)) setProjectOrder(order.map((p) => folderKey(movedPath(p, moves))))
   const last = lastFolder()
   if (last && movedPath(last, moves) !== last) setLastFolder(movedPath(last, moves))
+}
+
+// The sidebar's projects in the order a drag left them, per browser like
+// the tabs: folder keys, first to last. Empty until the first drag, when
+// the rows go by name; a project not in it (opened since) goes after the
+// ones that are, by name.
+const orderKey = 'dakort.projectOrder'
+export function projectOrder(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(orderKey) ?? '[]')
+    return Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : []
+  } catch {
+    return []
+  }
+}
+export const setProjectOrder = (keys: string[]) => localStorage.setItem(orderKey, JSON.stringify(keys))
+
+// inProjectOrder sorts folders by the saved order, the rest by name after.
+export function inProjectOrder<F extends { path: string }>(folders: F[], order: string[], name: (path: string) => string): F[] {
+  const at = new Map(order.map((k, i) => [k, i]))
+  const rank = (f: F) => at.get(folderKey(f.path)) ?? Infinity
+  return [...folders].sort((a, b) => rank(a) - rank(b) || name(a.path).localeCompare(name(b.path), undefined, { sensitivity: 'base' }))
 }
 
 // Whether the explorer shows on a laptop, also in the next folder.

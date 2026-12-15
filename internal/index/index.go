@@ -383,10 +383,13 @@ func load(st stat, old *entry) *entry {
 
 // loadCodex is load for a rollout. The head (the thread id and cwd) is
 // read once; the name Codex gives the thread comes from its index, in
-// Refresh. The turn_context of the last turn says what it ran with.
+// Refresh. The turn_context of the last turn says what it ran with. A
+// head read before Codex wrote session_meta (the file exists a moment
+// first) has no cwd and is read again: kept, it left the session with
+// "no rows to resume" for good (2026-12-14).
 func loadCodex(st stat, old *entry) *entry {
 	e := &entry{mtime: st.mtime}
-	if old != nil && st.size >= old.s.Size {
+	if old != nil && old.s.Cwd != "" && st.size >= old.s.Size {
 		e.s, e.helper = old.s, old.helper
 	} else {
 		info, err := transcript.CodexHead(st.path, headMax)

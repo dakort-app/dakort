@@ -57,47 +57,6 @@ func TestRealImage(t *testing.T) {
 	t.Errorf("no image block with an asset in %d rows", len(page.Rows))
 }
 
-// Beyond the process cap a send is refused with 503 and not remembered,
-// so the same send succeeds once a slot frees.
-func TestRealCap(t *testing.T) {
-	t.Parallel()
-	_, base := realServerWith(t, server.Config{MaxTurns: 1})
-	st := openStream(t, base, "")
-	pos := 0
-	first, _ := newTurn(t, base, map[string]any{"text": bashPrompt})
-	st.wait(t, &pos, "permission", of(first, "permission"))
-
-	second := map[string]any{"promptId": testcwd.UUID(), "cwd": testcwd.New(t), "model": "haiku", "text": "Reply with exactly one word: plum"}
-	if code, body := post(t, base+"/api/sessions", second); code != 503 {
-		t.Fatalf("send beyond the cap: %d %s", code, body)
-	}
-	if code, body := post(t, base+"/api/sessions/"+first+"/interrupt", map[string]any{}); code != 200 {
-		t.Fatalf("interrupt: %d %s", code, body)
-	}
-	st.wait(t, &pos, "first done", turnDone(first))
-	// The slot frees once the first process has exited.
-	deadline := time.Now().Add(15 * time.Second)
-	var code int
-	var body []byte
-	for {
-		if code, body = post(t, base+"/api/sessions", second); code != 503 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	var rep struct {
-		Session   string `json:"session"`
-		Duplicate bool   `json:"duplicate"`
-	}
-	if code != 202 || json.Unmarshal(body, &rep) != nil || rep.Duplicate {
-		t.Fatalf("retry after the slot freed: %d %s", code, body)
-	}
-	done := st.wait(t, &pos, "second done", turnDone(rep.Session))
-	if r := done.ev.Result; r == nil || !r.OK || oneWord(r.Text) != "plum" {
-		t.Fatalf("second turn: %+v %s", r, done.ev.Error)
-	}
-}
-
 // Shutting the server down mid-turn ends the CLI process: Close returns,
 // and the registry no longer shows a live process holding the session.
 func TestRealShutdownMidTurn(t *testing.T) {

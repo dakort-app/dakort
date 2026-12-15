@@ -1620,6 +1620,30 @@ html.tab-dragging .tabs-row .tab {
 .folder-row .tab-rename {
   width: auto;
 }
+/* A project row dragged with the mouse: faded at its old place, and a
+   line in the tab drop's colour at the gap it would land in. */
+.folder-list > .folder-row {
+  position: relative;
+}
+.folder-row.dragged {
+  opacity: 0.5;
+}
+.folder-row:is(.drop-before, .drop-after)::after {
+  content: '';
+  position: absolute;
+  inset-inline: var(--sp-1);
+  height: calc(var(--sp-half) * 1.5);
+  border-radius: var(--sp-half);
+  background: color-mix(in oklab, var(--cobalt) 60%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+.folder-row.drop-before::after {
+  top: calc(var(--sp-half) * -1.25);
+}
+.folder-row.drop-after::after {
+  bottom: calc(var(--sp-half) * -1.25);
+}
 /* With a mouse, a project row is the file tree's height, so the sidebar
    is one list of one row height. */
 @media (pointer: fine) {

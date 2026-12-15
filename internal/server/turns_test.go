@@ -553,27 +553,6 @@ func TestRealBackgroundTask(t *testing.T) {
 	}
 }
 
-// A session waiting on a background task does not count against the cap:
-// with room for one process, another session still gets its turn.
-func TestRealHeldFreesSlot(t *testing.T) {
-	t.Parallel()
-	_, base := realServerWith(t, server.Config{MaxTurns: 1})
-	st := openStream(t, base, "")
-	pos := 0
-	a, _ := newTurn(t, base, map[string]any{"permissionMode": "bypassPermissions",
-		"text": "Use the Bash tool with run_in_background set to true to run exactly: sleep 120 . Do not wait for it. Reply with the single word: started."})
-	task := st.wait(t, &pos, "a background task", func(e server.Ev) bool { return e.Session == a && e.Type == "tasks" && len(e.Tasks) == 1 })
-	st.wait(t, &pos, "the first turn's end", turnDone(a))
-	b, _ := newTurn(t, base, map[string]any{"text": "Reply with exactly one word: kiwi"})
-	if done := st.wait(t, &pos, "the other session's turn", turnDone(b)); done.ev.Result == nil || oneWord(done.ev.Result.Text) != "kiwi" {
-		t.Fatalf("other session: %+v %s", done.ev.Result, done.ev.Error)
-	}
-	if code, body := post(t, base+"/api/sessions/"+a+"/tasks/"+task.ev.Tasks[0].ID+"/stop", map[string]any{}); code != 200 {
-		t.Fatalf("stop: %d %s", code, body)
-	}
-	time.Sleep(5 * time.Second) // the process closes; its folder can then go
-}
-
 // Requests refused before any CLI starts.
 func TestSendRefusals(t *testing.T) {
 	f := setup(t)

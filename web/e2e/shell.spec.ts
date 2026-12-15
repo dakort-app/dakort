@@ -379,6 +379,47 @@ test('dragging the bar under the projects shows more of them', async ({ page }, 
   await page.unroute('**/api/folders')
 })
 
+// A project row dragged with the mouse moves up or down the list, as a
+// tab moves along its strip, and the browser keeps the order; letting go
+// opens nothing. Not on a phone, where a swipe scrolls the drawer. The
+// extra folders are faked.
+test('dragging a project row reorders the projects', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'a mouse drag')
+  const s = await openSession(page, quiet)
+  await page.route('**/api/folders', async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    const real = await (await r.fetch()).json()
+    const fake = ['a', 'b', 'c'].map((x) => ({ path: s.folder!.slice(0, 3) + 'madetest-order-' + x, open: true, sessions: 1 }))
+    return r.fulfill({ json: [...real, ...fake] })
+  })
+  await page.evaluate(() => localStorage.removeItem('dakort.projectOrder'))
+  // Every project in sight: the faked ones may be folded under "N more".
+  const showAll = async () => {
+    await page.reload()
+    await page.locator('.transcript [data-anchor]').first().waitFor()
+    const more = page.locator('.folder-row.more', { hasText: 'more' })
+    if (await more.count()) await more.click()
+  }
+  await showAll()
+  const names = () => page.locator('.folder-list > .folder-row:not(.more) .ellipsis').allTextContents()
+  const fakes = async () => (await names()).flatMap((n) => (n.includes('madetest-order-') ? [n.slice(n.indexOf('madetest-order-'))] : []))
+  await expect.poll(fakes).toEqual(['madetest-order-a', 'madetest-order-b', 'madetest-order-c'])
+  const hash = await page.evaluate(() => location.hash)
+  const c = (await page.locator('.folder-row[data-folder$="madetest-order-c"]').boundingBox())!
+  const a = (await page.locator('.folder-row[data-folder$="madetest-order-a"]').boundingBox())!
+  await page.mouse.move(c.x + c.width / 3, c.y + c.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(c.x + c.width / 3, a.y + a.height / 4, { steps: 8 })
+  await expect(page.locator('.folder-row.drop-before[data-folder$="madetest-order-a"]')).toHaveCount(1)
+  await page.mouse.up()
+  await expect.poll(fakes).toEqual(['madetest-order-c', 'madetest-order-a', 'madetest-order-b'])
+  expect(await page.evaluate(() => location.hash)).toBe(hash)
+  await showAll()
+  await expect.poll(fakes).toEqual(['madetest-order-c', 'madetest-order-a', 'madetest-order-b'])
+  await page.evaluate(() => localStorage.removeItem('dakort.projectOrder'))
+  await page.unroute('**/api/folders')
+})
+
 // Renaming a project from its row (move.go): a double-click (a long
 // press on a phone) gives a name box; a refusal says why under the row,
 // and a rename takes the page and its tabs to the new path. The server's

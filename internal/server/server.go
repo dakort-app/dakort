@@ -104,7 +104,6 @@ type Config struct {
 	ClaudeBin  string          // found on PATH or in ~/.local/bin when empty
 	CodexBin   string          // found on PATH (the npm script's real program) when empty
 	CLIEnv     []string        // added to a sign-in command's environment; tests point the CLIs' config folders elsewhere
-	MaxTurns   int             // concurrent CLI processes; 3 when zero
 	Folders    string          // the open-folder list's file; in memory only when empty
 	Moves      string          // the folder renames (move.go); in memory only when empty
 	Seen       string          // how far each session has been read (seen.go); in memory only when empty
@@ -170,9 +169,6 @@ func New(c Config) *Server {
 	if c.CodexBin == "" {
 		c.CodexBin, _ = codex.FindBinary()
 	}
-	if c.MaxTurns == 0 {
-		c.MaxTurns = 3
-	}
 	if c.PingEvery == 0 {
 		c.PingEvery = pingEvery
 	}
@@ -195,7 +191,7 @@ func New(c Config) *Server {
 	if c.Index != nil {
 		c.Index.SetMoved(s.moves.apply)
 	}
-	s.runner = newRunner(s.hub, c.Index, c.ClaudeBin, c.CodexBin, c.MaxTurns, func() { s.refresh(true) })
+	s.runner = newRunner(s.hub, c.Index, c.ClaudeBin, c.CodexBin, func() { s.refresh(true) })
 	// A program named in the config is the one to run, never another copy.
 	if fixedClaude {
 		s.runner.clis.findClaude = nil

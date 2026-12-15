@@ -12,7 +12,7 @@ import { ChevronDownIcon, CloseIcon, CopyIcon, DevicesIcon, FoldWorkIcon, Icon, 
 import { copyText } from './clip'
 import { keepInView } from './PopMenu'
 import { busy, tasksTitle, working } from './live'
-import { followMoves, isUnread, sameFolder } from './local'
+import { folderKey, followMoves, inProjectOrder, isUnread, projectOrder, sameFolder, setProjectOrder } from './local'
 import { OpenFolder } from './OpenFolder'
 import { ago, baseName, folderHash } from './route'
 import { refreshLists, useStore } from './store'
@@ -48,10 +48,63 @@ function useFolders(current: string) {
   const sessions = useStore((s) => s.sessions)
   const live = useStore((s) => s.status)
   const [picking, setPicking] = useState(false)
+  const [order, setOrder] = useState(projectOrder)
 
-  const open = folders
-    .filter((f) => (f.open && !f.missing) || f.path === current)
-    .sort((a, b) => baseName(a.path).localeCompare(baseName(b.path), undefined, { sensitivity: 'base' }))
+  const open = inProjectOrder(
+    folders.filter((f) => (f.open && !f.missing) || f.path === current),
+    order,
+    baseName,
+  )
+
+  // A row dragged with the mouse moves the project up or down the list,
+  // as a tab moves along its strip: past 6 px it is a drag, a line marks
+  // the gap it would land in (only where letting go would move it), and
+  // the click that ends it opens nothing. Plain pointer events, as the
+  // tabs'. A touch screen keeps its swipe for scrolling.
+  const [drag, setDrag] = useState<{ path: string; line: { path: string; after: boolean } | null } | null>(null)
+  const dragged = useRef(false)
+  const dragRow = (e: PointerEvent<HTMLDivElement>, f: Folder) => {
+    dragged.current = false
+    if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return
+    const y0 = e.clientY
+    const rows = [...(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(':scope > .folder-row[data-folder]') ?? [])].map((r) => {
+      const b = r.getBoundingClientRect()
+      return { path: r.dataset.folder!, mid: b.top + b.height / 2 }
+    })
+    const me = rows.findIndex((r) => r.path === f.path)
+    if (me < 0 || rows.length < 2) return
+    let gap = me
+    const still = () => gap === me || gap === me + 1
+    const move = (ev: globalThis.PointerEvent) => {
+      if (!dragged.current && Math.abs(ev.clientY - y0) < 6) return
+      if (!dragged.current) document.documentElement.classList.add('tab-dragging') // no text selection on the way
+      dragged.current = true
+      gap = rows.filter((r) => r.mid < ev.clientY).length
+      const line = still() ? null : gap < rows.length ? { path: rows[gap].path, after: false } : { path: rows[rows.length - 1].path, after: true }
+      setDrag((d) => (d && d.line?.path === line?.path && d.line?.after === line?.after ? d : { path: f.path, line }))
+    }
+    const up = () => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', up)
+      removeEventListener('pointercancel', up)
+      setDrag(null)
+      if (!dragged.current) return
+      document.documentElement.classList.remove('tab-dragging')
+      getSelection()?.removeAllRanges()
+      if (still()) return
+      // Into the whole list, the projects folded under "N more" included:
+      // before the row it was let go above, else after the last one shown.
+      const rest = open.filter((o) => o.path !== f.path)
+      const at = gap < rows.length ? rest.findIndex((o) => o.path === rows[gap].path) : rest.findIndex((o) => o.path === rows[rows.length - 1].path) + 1
+      rest.splice(at, 0, f)
+      const keys = rest.map((o) => folderKey(o.path))
+      setProjectOrder(keys)
+      setOrder(keys)
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', up)
+    addEventListener('pointercancel', up)
+  }
   const state = (f: Folder) => {
     const mine = sessions.filter((s) => sameFolder(s.folder, f.path))
     if (mine.some((s) => live.turns[s.id]?.permissions.length)) return 'needs'
@@ -150,7 +203,15 @@ function useFolders(current: string) {
   const row = (f: Folder, after?: () => void) => (
     <Fragment key={f.path}>
     <div
-      className={cn('folder-row', 'rounded-md text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground', f.path === current && 'on bg-sidebar-accent font-medium text-sidebar-accent-foreground')}
+      className={cn(
+        'folder-row',
+        'rounded-md text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+        f.path === current && 'on bg-sidebar-accent font-medium text-sidebar-accent-foreground',
+        drag?.path === f.path && 'dragged',
+        drag?.line?.path === f.path && (drag.line.after ? 'drop-after' : 'drop-before'),
+      )}
+      data-folder={f.path}
+      onPointerDown={(e) => dragRow(e, f)}
       role="button"
       tabIndex={0}
       aria-current={f.path === current || undefined}
@@ -160,7 +221,7 @@ function useFolders(current: string) {
         activate(() => (after?.(), go(f)))(e)
       }}
       onClick={() => {
-        if (renaming === f.path) return
+        if (renaming === f.path || dragged.current) return
         after?.()
         go(f)
       }}
@@ -342,7 +403,8 @@ export function FolderList({ current }: { current: string }) {
   }
 
   // Which rows show goes by latest activity, so the folders in use stay in
-  // sight; the rows themselves stay in name order.
+  // sight; the rows themselves stay in the list's order (by name until a
+  // row is dragged).
   // A "1 more" row would take the space of the folder it hides, so fold
   // only when at least two would be hidden.
   // A folder with a turn or background tasks running always shows, so its

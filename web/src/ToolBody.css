@@ -228,3 +228,17 @@
   background: var(--raised);
   border-radius: var(--r-sm);
 }
+
+/* A subagent's session inside the call that asked for it: a window onto
+   its transcript, scrolling on its own. */
+.subagent-view {
+  display: flex;
+  flex-direction: column;
+  height: min(60vh, 520px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.subagent-view .transcript {
+  padding: var(--sp-2) var(--sp-3);
+}

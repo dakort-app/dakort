@@ -83,3 +83,43 @@ func TestRename(t *testing.T) {
 		t.Errorf("an empty name: %d, want 400", code)
 	}
 }
+
+// A rename while a turn runs waits for it: the list shows the name at
+// once, and /rename runs as a quiet turn after the running one ends.
+func TestRenameWhileRunning(t *testing.T) {
+	_, base := realServerWith(t, server.Config{})
+	st := openStream(t, base, "")
+	pos := 0
+	id, _ := newTurn(t, base, map[string]any{"text": "Count from 1 to 300, one number per line, nothing else."})
+	titleOf := func() string {
+		var list []struct{ ID, Title string }
+		_, body := fetch(t, base+"/api/sessions", token)
+		json.Unmarshal(body, &list)
+		for _, s := range list {
+			if s.ID == id {
+				return s.Title
+			}
+		}
+		return ""
+	}
+	// A new session joins the list once its file has a line or two.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && titleOf() == ""; time.Sleep(200 * time.Millisecond) {
+	}
+	if code, out := post(t, base+"/api/sessions/"+id+"/rename", map[string]string{"title": "Named while running"}); code != 202 {
+		t.Fatalf("rename while running: %d %s", code, out)
+	}
+	if got := titleOf(); got != "Named while running" {
+		t.Errorf("while running the list shows %q, want the new name", got)
+	}
+	first := st.wait(t, &pos, "the counting turn done", turnDone(id))
+	if first.ev.Idle {
+		t.Fatalf("the rename ran before the turn ended: %+v", first.ev)
+	}
+	if done := st.wait(t, &pos, "the rename done", turnDone(id)); !done.ev.Idle {
+		t.Errorf("the rename turn is not marked quiet: %+v", done.ev)
+	}
+	time.Sleep(2 * time.Second)
+	if got := titleOf(); got != "Named while running" {
+		t.Errorf("after the rename the list shows %q", got)
+	}
+}

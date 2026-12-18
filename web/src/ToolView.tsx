@@ -1,9 +1,9 @@
 import { createContext, Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { FileIcon, FoldWorkIcon, Icon } from './icons'
+import { AgentIcon, FileIcon, FoldWorkIcon, Icon } from './icons'
 import { assetURL } from './api'
 import type { Part } from './rows'
 import type { Block } from './types'
-import { editChange, latestStep, summary, toolHead } from './tools'
+import { editChange, latestStep, subagentOf, summary, toolHead } from './tools'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 
 // Tool calls in the conversation. Each is one line (a verb in words, the
@@ -21,6 +21,9 @@ const ToolBody = lazy(() => import('./ToolBody'))
 
 // The session's project folder: paths inside it show from there.
 export const ProjectRoot = createContext('')
+// The session a transcript shows, for a call that needs it (a subagent's
+// call finds its subagent by it).
+export const SessionOf = createContext('')
 
 export const Chevron = () => <Icon name="chevron-right" sm className="chev" />
 // A call's status, the marks the project rows and tabs use: a grey dot
@@ -60,6 +63,7 @@ export function ToolRow({ use, result, live }: { use: Block; result?: Block; liv
       <button type="button" className={'tool-line' + (shell ? ' shell' : '')}>
         <Chevron />
         <span className="tool-mark">{failed ? <FailMark /> : result ? <DoneMark /> : running ? <RunMark /> : null}</span>
+        {subagentOf(use.name) && <AgentIcon provider={subagentOf(use.name)} />}
         <span className="tool-verb">{head.verb}</span>
         {head.target && (
           <span className={'tool-target' + (head.mono ? ' mono' : '')} title={head.tip && head.tip !== head.target ? head.tip : undefined}>

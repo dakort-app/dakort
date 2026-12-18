@@ -143,6 +143,30 @@ func TestCodexErrorRows(t *testing.T) {
 	}
 }
 
+// An MCP tool's call (made from a code cell, which is not shown) is a
+// tool row named as Claude names MCP tools, with its id and its answer.
+func TestCodexMCPRows(t *testing.T) {
+	path := writeRollout(t, []string{
+		`{"timestamp":"2026-12-17T23:48:00.000Z","ordinal":1,"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"McpToolCall","id":"exec-1","server":"dakort","tool":"claude","arguments":{"description":"Read secret word","prompt":"Read note.txt"},"status":"completed","result":{"content":[{"type":"text","text":"pumpkin"}],"isError":false,"_meta":{"dakort/session":"s1"}}}}}`,
+		`{"timestamp":"2026-12-17T23:48:01.000Z","ordinal":2,"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":{"type":"McpToolCall","id":"exec-2","server":"other","tool":"get","arguments":null,"status":"failed","result":null}}}`,
+	})
+	rows, err := (&transcript.Reader{Path: path, Format: "codex"}).All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("%d rows: %+v", len(rows), rows)
+	}
+	use, res := rows[0].Blocks[0], rows[1].Blocks[0]
+	if use.Type != "tool_use" || use.ID != "exec-1" || use.Name != "mcp__dakort__claude" || !strings.Contains(string(use.Input), "Read note.txt") ||
+		res.Type != "tool_result" || res.ID != "exec-1" || res.IsError || res.Content[0].Text != "pumpkin" {
+		t.Errorf("call %+v, answer %+v", use, res)
+	}
+	if bad := rows[3].Blocks[0]; !bad.IsError || string(rows[2].Blocks[0].Input) != "{}" {
+		t.Errorf("failed call: %+v %s", bad, rows[2].Blocks[0].Input)
+	}
+}
+
 func TestCodexHeadAndTail(t *testing.T) {
 	path := writeRollout(t, codexLines)
 	info, err := transcript.CodexHead(path, 1<<20)

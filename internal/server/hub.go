@@ -36,8 +36,12 @@ import (
 //	                session's leftover processes.
 //	                Gap: events were missed; re-page open transcripts.
 type Ev struct {
-	Type         string                  `json:"type"`
-	Session      string                  `json:"session,omitempty"`
+	Type    string `json:"type"`
+	Session string `json:"session,omitempty"`
+	// Parent and Tool, on a subagent's turn events: the session that
+	// asked for it and the tool call it runs for (subagent.go).
+	Parent       string                  `json:"parent,omitempty"`
+	Tool         string                  `json:"tool,omitempty"`
 	PromptID     string                  `json:"promptId,omitempty"`
 	State        string                  `json:"state,omitempty"`
 	Index        int                     `json:"index,omitempty"`
@@ -99,6 +103,8 @@ type LiveTurn struct {
 	Idle        bool           `json:"idle,omitempty"` // housekeeping the server runs (compact, rename), not work to show as running
 	Blocks      map[int]*Block `json:"blocks,omitempty"`
 	Permissions []*Permission  `json:"permissions,omitempty"`
+	Parent      string         `json:"parent,omitempty"` // a subagent's: the session that asked for it
+	Tool        string         `json:"tool,omitempty"`   // and the tool call it runs for
 }
 
 type Block struct {
@@ -142,6 +148,9 @@ type hub struct {
 	latest string                  // a newer release's tag, once found (release.go), in every snapshot
 	update string                  // the tag being installed by itself (release.go), in every snapshot
 	ui     string                  // the UI folder's fingerprint (uidir.go), in every snapshot
+
+	onDone   func(Ev)                                   // a turn's done, after it is published (subagent.go); set before any turn starts
+	parentOf func(session string) (parent, tool string) // a subagent's parent, for its turn events (subagent.go)
 }
 
 func newHub() *hub {
@@ -156,9 +165,15 @@ func newHub() *hub {
 }
 
 func (h *hub) publish(e Ev) {
+	if e.Type == "turn" && e.Parent == "" && h.parentOf != nil {
+		e.Parent, e.Tool = h.parentOf(e.Session)
+	}
 	data, err := json.Marshal(e)
 	if err != nil {
 		panic(err) // Ev has no field that can fail to encode
+	}
+	if h.onDone != nil && e.Type == "turn" && e.State == "done" {
+		defer h.onDone(e) // after the unlock below: it takes other locks
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -217,6 +232,7 @@ func (h *hub) apply(e Ev) {
 		}
 		t.State = e.State
 		t.Idle = e.Idle
+		t.Parent, t.Tool = e.Parent, e.Tool
 		if e.PromptID != "" {
 			t.PromptID = e.PromptID
 		}

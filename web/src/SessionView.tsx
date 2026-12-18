@@ -53,7 +53,16 @@ export function SessionView({ id, session, folder, onStarted }: Props) {
   }
   // On screen: a turn finishing here needs no notice.
   useEffect(() => showing(id), [id])
-  const perms = useStore((s) => (id ? s.live.turns[id]?.permissions : undefined))
+  // The session's own questions first, then its subagents' (the other
+  // agent it asked, which has no tab of its own to ask in). The turn
+  // itself is selected: it is the store's object, the same until it changes.
+  const asking = useStore((s) => {
+    if (!id) return undefined
+    const own = s.live.turns[id]
+    if (own?.permissions.length) return own
+    return Object.values(s.live.turns).find((t) => t.parent === id && t.permissions.length)
+  })
+  const perms = asking?.permissions
   // Select the map itself: a selector that builds a new array on every
   // call makes React re-render forever.
   const pending = useStore((s) => s.pending)
@@ -77,7 +86,7 @@ export function SessionView({ id, session, folder, onStarted }: Props) {
           )}
         </div>
       )}
-      {perms && perms.length > 0 && <PermissionCard key={perms[0].id} session={id} perm={perms[0]} more={perms.length - 1} />}
+      {perms && perms.length > 0 && <PermissionCard key={perms[0].id} session={asking!.session} perm={perms[0]} more={perms.length - 1} />}
       <Composer key={id || 'new'} session={session ?? (id ? ({ id } as Session) : undefined)} folder={folder} onStarted={onStarted} filesIn={filesIn} />
       {over && (
         <div className="drop-veil" aria-hidden="true">

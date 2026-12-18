@@ -98,6 +98,19 @@ type codexItem struct {
 		Title  string `json:"title"`
 	} `json:"results"`
 	Path string `json:"path"` // ImageView
+	// McpToolCall: a tool of an MCP server, called from a code cell (the
+	// cell itself is not shown). Its id is the call's ("exec-..."), the
+	// same Codex gives the server in the call's _meta.
+	Server    string          `json:"server"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	Result    *struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	} `json:"result"`
 }
 
 var codexSkip = []byte(`"world_state"`)
@@ -229,6 +242,25 @@ func (p parser) codexRows(line []byte, start, end int64) []Row {
 				}
 				in := map[string]string{"file_path": strings.Join(paths, ", ")}
 				return []Row{call(it.ID, name, in), answer(it.ID, out, it.Status == "failed")}
+			case "McpToolCall":
+				r := row(it.ID, Assistant)
+				in := it.Arguments
+				if !json.Valid(in) || !strings.HasPrefix(strings.TrimSpace(string(in)), "{") {
+					in = json.RawMessage("{}")
+				}
+				// Named as Claude names MCP tools, so the page treats both alike.
+				r.Blocks = []Block{{Type: "tool_use", ID: it.ID, Name: "mcp__" + it.Server + "__" + it.Tool, Input: in}}
+				var text []string
+				failed := it.Status == "failed"
+				if it.Result != nil {
+					for _, c := range it.Result.Content {
+						if c.Type == "text" {
+							text = append(text, c.Text)
+						}
+					}
+					failed = failed || it.Result.IsError
+				}
+				return []Row{r, answer(it.ID, strings.Join(text, "\n"), failed)}
 			case "WebSearch", "Extension":
 				rows := []Row{call(it.ID, "WebSearch", map[string]string{"query": it.Query})}
 				var lines []string
@@ -388,8 +420,10 @@ func CodexHead(path string, maxBytes int64) (Info, error) {
 				Cwd       string    `json:"cwd"`
 				Timestamp time.Time `json:"timestamp"`
 				Version   string    `json:"cli_version"`
-				// "vscode", "exec", ... or {"subagent": ...} for a thread
-				// Codex starts by itself (a guardian review of an action).
+				// "vscode", "cli", "exec", ... or {"subagent": ...} for a
+				// thread Codex starts by itself (a guardian review of an
+				// action). "exec" is `codex exec`: a script or another agent
+				// running Codex in the background, never a person at a client.
 				Source json.RawMessage `json:"source"`
 			}
 			if json.Unmarshal(line, &l) == nil && l.Type == "session_meta" && json.Unmarshal(l.Payload, &meta) == nil {
@@ -397,7 +431,9 @@ func CodexHead(path string, maxBytes int64) (Info, error) {
 				var src struct {
 					Subagent json.RawMessage `json:"subagent"`
 				}
-				info.Subagent = json.Unmarshal(meta.Source, &src) == nil && len(src.Subagent) > 0
+				var kind string
+				info.Subagent = (json.Unmarshal(meta.Source, &src) == nil && len(src.Subagent) > 0) ||
+					(json.Unmarshal(meta.Source, &kind) == nil && kind == "exec")
 				if info.First.IsZero() {
 					info.First = l.Timestamp
 				}

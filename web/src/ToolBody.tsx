@@ -1,9 +1,12 @@
-import { useContext, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { api } from './api'
 import { copyText } from './clip'
 import { CheckIcon, CopyIcon, Icon } from './icons'
 import { resultText } from './rows'
-import { baseName, editChange, type DiffLine, type EditChange } from './tools'
-import { Counts, Media, ProjectRoot } from './ToolView'
+import { baseName, editChange, subagentOf, type DiffLine, type EditChange } from './tools'
+import { Counts, Media, ProjectRoot, SessionOf } from './ToolView'
+import { useStore } from './store'
+import { Transcript } from './Transcript'
 import type { Block } from './types'
 import './ToolBody.css'
 
@@ -17,6 +20,41 @@ const shortDiff = 80 // lines of a diff shown before "Show all"
 const dirOf = (p: string) => p.slice(0, Math.max(0, p.length - baseName(p).length)).replace(/[\\/]+$/, '')
 // A path inside the project, from the project's folder.
 const within = (p: string, root: string) => (root && p.startsWith(root) && /[\\/]/.test(p[root.length] ?? '') ? p.slice(root.length + 1) : p)
+
+// Subagent is a call of Dakort's subagent tool, open: the other agent's
+// own session as it went (the brief is its prompt), live while it
+// runs (it has no tab of its own). Its answer is that session's last
+// reply; before the session is found, the answer alone.
+function Subagent({ use, prompt, text, failed }: { use: Block; prompt: string; text?: string; failed: boolean }) {
+  const parent = useContext(SessionOf)
+  const live = useStore((s) => (use.id ? Object.values(s.live.turns).find((t) => t.parent === parent && t.tool === use.id)?.session : undefined))
+  const [found, setFound] = useState('')
+  useEffect(() => {
+    if (live || found || !parent || !use.id) return
+    let gone = false
+    api
+      .subagents(parent)
+      .then((l) => !gone && setFound(l.find((x) => x.tool === use.id)?.session ?? ''))
+      .catch(() => {})
+    return () => {
+      gone = true
+    }
+  }, [live, found, parent, use.id, text])
+  const child = live || found
+  return (
+    <>
+      {/* The session opens with the brief as its prompt: once is enough. */}
+      {!child && prompt && <Fields input={{ prompt }} />}
+      {child ? (
+        <div className="subagent-view">
+          <Transcript id={child} />
+        </div>
+      ) : (
+        text !== undefined && <Output text={text} failed={failed} />
+      )}
+    </>
+  )
+}
 
 export default function ToolBody({ use, result, change }: { use: Block; result?: Block; change?: EditChange }) {
   const [raw, setRaw] = useState(false)
@@ -42,6 +80,8 @@ export default function ToolBody({ use, result, change }: { use: Block; result?:
     )
   } else if (shell) {
     body = <Terminal command={inp.command as string} output={result ? text : undefined} failed={!!result?.isError} />
+  } else if (subagentOf(use.name)) {
+    body = <Subagent use={use} prompt={typeof inp.prompt === 'string' ? inp.prompt : ''} text={result ? text : undefined} failed={!!result?.isError} />
   } else {
     body = (
       <>

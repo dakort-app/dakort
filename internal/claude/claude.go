@@ -48,6 +48,11 @@ type Options struct {
 	// them by default (see NOTES).
 	Chrome bool
 
+	// MCPConfig adds MCP servers for this process (--mcp-config, a JSON
+	// object), on top of the user's own. AllowedTools run without asking.
+	MCPConfig    string
+	AllowedTools []string
+
 	ExtraArgs []string
 	Env       []string // added to the inherited environment
 
@@ -138,6 +143,12 @@ func (o Options) args() []string {
 	}
 	if o.Chrome {
 		a = append(a, "--chrome")
+	}
+	if o.MCPConfig != "" {
+		a = append(a, "--mcp-config", o.MCPConfig)
+	}
+	if len(o.AllowedTools) > 0 {
+		a = append(a, "--allowedTools", strings.Join(o.AllowedTools, ","))
 	}
 	return append(a, o.ExtraArgs...)
 }

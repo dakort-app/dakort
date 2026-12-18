@@ -154,8 +154,10 @@ func cacheLife(rows []transcript.Row) string {
 // rename gives a session a name: {title}. It runs /rename through the CLI
 // (a local command: no API call), so the name is stored the CLI's way, a
 // custom-title line, and shows in a terminal's /resume and VS Code too;
-// the index reads it back. Refused, like a send, while another Claude
-// holds the session: a second process writing would fork the transcript.
+// the index reads it back. While a turn of ours runs, the name waits and
+// shows at once (renamelater.go). Refused, like a send, while another
+// Claude holds the session: a second process writing would fork the
+// transcript.
 func (s *Server) rename(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Title string `json:"title"`
@@ -168,11 +170,26 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the name is empty", http.StatusBadRequest)
 		return
 	}
-	if sess, ok := s.idx.Get(r.PathValue("id")); ok && sess.Provider == "codex" {
-		s.reply(w, http.StatusOK)(struct{}{}, s.renameCodex(r.Context(), sess.ID, sess.Cwd, title))
+	id := r.PathValue("id")
+	if s.runner.running(id) {
+		s.renameLater(id, title) // renamelater.go: applied when the turn ends
+		s.reply(w, http.StatusAccepted)(struct{}{}, nil)
 		return
 	}
-	s.reply(w, http.StatusAccepted)(s.runner.send(r.PathValue("id"), sendRequest{PromptID: "rename-" + newUUID(), Text: "/rename " + title, idle: true}))
+	s.later.mu.Lock()
+	delete(s.later.m, id) // this name wins over one still waiting
+	s.later.mu.Unlock()
+	s.reply(w, http.StatusAccepted)(struct{}{}, s.renameNow(id, title))
+}
+
+// renameNow names a session that no turn holds: Codex through its
+// app-server, Claude through a quiet turn running /rename.
+func (s *Server) renameNow(id, title string) error {
+	if sess, ok := s.idx.Get(id); ok && sess.Provider == "codex" {
+		return s.renameCodex(context.Background(), sess.ID, sess.Cwd, title)
+	}
+	_, err := s.runner.send(id, sendRequest{PromptID: "rename-" + newUUID(), Text: "/rename " + title, idle: true})
+	return err
 }
 
 // renameCodex names a thread through a short-lived app-server (no turn,

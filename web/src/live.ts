@@ -10,6 +10,8 @@ export type LiveTurn = {
   idle?: boolean // housekeeping the server runs (an idle compaction, a rename): not work to announce
   blocks: Record<number, LiveBlock> // the reply's parts not yet in the transcript
   permissions: Permission[]
+  parent?: string // a subagent's: the session that asked for it, and the call it runs for
+  tool?: string
 }
 
 export type Ended = { result?: Result; error?: string }
@@ -42,6 +44,8 @@ export function applyEvent(live: Live, e: Ev): Live {
           idle: lt.idle,
           blocks,
           permissions: lt.permissions ?? [],
+          parent: lt.parent,
+          tool: lt.tool,
         }
       }
       return { ...live, turns, tasks: e.background ?? {}, queue: e.queues ?? {}, leftovers: e.allLeftovers ?? {} }
@@ -74,6 +78,8 @@ export function applyEvent(live: Live, e: Ev): Live {
         ? { ...t, state: e.state as LiveTurn['state'] }
         : { session: s, state: e.state as LiveTurn['state'], blocks: {}, permissions: [] }
       if (e.promptId) next.promptId = e.promptId
+      if (e.parent) next.parent = e.parent
+      if (e.tool) next.tool = e.tool
       next.idle = !!e.idle
       return { ...live, turns: { ...live.turns, [s]: next } }
     }

@@ -577,7 +577,7 @@ type Info struct {
 	GitBranch  string
 	Entrypoint string
 	First      time.Time // time of the first row
-	Subagent   bool      // a Codex thread started by Codex itself, not by a person
+	Subagent   bool      // a Codex thread no person started: Codex's own, or `codex exec`
 
 	// Title sources, each empty when not found within the scan.
 	AITitle     string // the CLI's generated title

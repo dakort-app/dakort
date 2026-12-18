@@ -340,8 +340,9 @@ function handle(e: Ev) {
         // The CLI says how big the turn's model's context is.
         if (e.result?.contextWindow) learnWindow(e.result.model ?? '', e.result.contextWindow)
         refreshLists()
-        // An idle compaction is housekeeping, not a reply to announce.
-        if (e.session && !e.idle) {
+        // An idle compaction is housekeeping, not a reply to announce; a
+        // subagent's answer goes to its parent, which announces its own.
+        if (e.session && !e.idle && !e.parent) {
           doneSound(viewing.has(e.session) && document.visibilityState === 'visible' && document.hasFocus())
           finishedElsewhere(e.session)
         }

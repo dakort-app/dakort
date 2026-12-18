@@ -16,7 +16,7 @@ import { newPromptId, sendPrompt } from './send'
 import { ackedSession, addPending, collapse, dropPending, filesChanged, refreshLists, updatePending, useStore } from './store'
 import { tokens } from './Transcript'
 import { Cross, ErrorMark } from './ToolView'
-import { Icon } from './icons'
+import { AgentIcon, Icon } from './icons'
 import type { Session, Task } from './types'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -979,7 +979,7 @@ function TaskChip({ task: k, who, model }: { task: Task; who: string; model: str
     <HoverCard open={open} onOpenChange={setOpen} openDelay={250} closeDelay={100}>
       <HoverCardTrigger asChild>
         <button type="button" className="task-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          <Icon name={kind === 'agent' ? 'bot' : kind === 'monitor' ? 'eye' : 'square-terminal'} sm className="task-kind" />
+          {kind === 'agent' ? <AgentIcon provider={who === 'Codex' ? 'codex' : 'claude'} /> : <Icon name={kind === 'monitor' ? 'eye' : 'square-terminal'} sm className="task-kind" />}
           <span className="ellipsis">{k.description || k.type}</span>
         </button>
       </HoverCardTrigger>

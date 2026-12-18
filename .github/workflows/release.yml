@@ -78,15 +78,26 @@ jobs:
           Start-Sleep -Seconds 10
           $exe = "$dir\x\dakort.exe"
           if (-not (Test-Path $exe)) { throw 'dakort.exe is missing, likely quarantined on write' }
+          # Defender's service is sometimes not up on a fresh runner (v0.2.6
+          # and v0.2.7-rc1, 2026-12-15: "Provider load failure", then the
+          # scan failed with hr 0x800106ba and exit 2). Start it and wait
+          # up to three minutes for it to answer.
+          Start-Service WinDefend -ErrorAction SilentlyContinue
+          $up = $false
+          foreach ($i in 1..36) {
+            try { $st = Get-MpComputerStatus; if ($st.AMServiceEnabled) { $up = $true; break } } catch {}
+            Start-Sleep -Seconds 5
+          }
+          "defender service $((Get-Service WinDefend).Status), answering: $up"
+          if (-not $up) { throw 'Defender did not scan: its service is not running on this runner (rerun the job)' }
           Update-MpSignature -ErrorAction SilentlyContinue
-          # The version is for the log only: the runner's status provider can
-          # fail to load (v0.2.6, three runs) while the scan below still runs,
-          # and the scan's own exit decides.
-          try { "signatures $((Get-MpComputerStatus).AntivirusSignatureVersion)" } catch { "signatures unknown: $_" }
-          # Exit 0 is clean, 2 a threat, anything else no scan at all.
-          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $exe -DisableRemediation
+          "signatures $((Get-MpComputerStatus).AntivirusSignatureVersion)"
+          # Exit 0 is clean, 2 a threat or a failed scan: MpCmdRun says which.
+          $out = & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $exe -DisableRemediation 2>&1 | Out-String
           $scan = $LASTEXITCODE
+          $out
           "defender exit $scan"
+          if ($out -match 'Failed with hr') { throw "Defender did not scan (exit $scan)" }
           if ($scan -eq 2) { throw "Defender flagged $($zip.Name)" }
           if ($scan -ne 0) { throw "Defender did not scan (exit $scan)" }
           & $exe -version

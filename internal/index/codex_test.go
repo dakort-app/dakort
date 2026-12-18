@@ -157,3 +157,27 @@ func TestCodexSubagentHidden(t *testing.T) {
 		t.Errorf("after growing: %+v", l)
 	}
 }
+
+// A `codex exec` run is a script or another agent using Codex in the
+// background (source "exec"). Nobody started it at a client: not a session.
+func TestCodexExecHidden(t *testing.T) {
+	root := t.TempDir()
+	x := &index.Index{Root: filepath.Join(root, "projects"), Registry: filepath.Join(root, "sessions"),
+		CodexRoot: filepath.Join(root, "codex"), CodexIndex: filepath.Join(root, "session_index.jsonl")}
+	mine := "01a18ebf-4f43-7571-b695-b49f7ea14217"
+	bg := "01a281ea-39a0-7a21-8833-ef22019e2518"
+	dir := filepath.Join(x.CodexRoot, "2026", "12", "16")
+	write(t, filepath.Join(dir, "rollout-2026-12-16T09-57-35-"+mine+".jsonl"),
+		`{"timestamp":"2026-12-16T16:57:35.000Z","ordinal":0,"type":"session_meta","payload":{"id":"`+mine+`","timestamp":"2026-12-16T16:57:35.000Z","cwd":"C:\\work\\a","cli_version":"0.177.4","originator":"codex_cli_rs","source":"cli"}}`,
+		codexPrompt("item-1", "2026-12-16T16:57:36.000Z", "fix the build"))
+	write(t, filepath.Join(dir, "rollout-2026-12-16T19-52-20-"+bg+".jsonl"),
+		`{"timestamp":"2026-12-17T02:52:20.000Z","ordinal":0,"type":"session_meta","payload":{"id":"`+bg+`","timestamp":"2026-12-17T02:52:20.000Z","cwd":"C:\\work\\a","cli_version":"0.177.4","originator":"codex_exec","source":"exec"}}`,
+		codexPrompt("item-1", "2026-12-17T02:52:21.000Z", "research only"))
+	refresh(t, x)
+	if l := x.List(); len(l) != 1 || l[0].ID != mine {
+		t.Fatalf("want only the person's session listed: %+v", l)
+	}
+	if _, ok := x.Get(bg); ok {
+		t.Error("Get found the codex exec run")
+	}
+}

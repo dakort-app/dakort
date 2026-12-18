@@ -44,7 +44,11 @@ type Session struct {
 	// Used is the model and permission mode the session last ran with, so
 	// continuing it elsewhere keeps them instead of the global defaults.
 	Used transcript.Used `json:"used,omitzero"`
-	Path string          `json:"-"`
+	// Parent is the session that ran this one as its subagent (Dakort's
+	// "ask Codex" and "ask Claude" tools). Such a session is never listed:
+	// it shows inside its parent.
+	Parent string `json:"parent,omitempty"`
+	Path   string `json:"-"`
 }
 
 // headMax caps the head scan. Every file with a title source on this
@@ -79,7 +83,19 @@ type Index struct {
 	namesMTime time.Time
 	namesSize  int64
 
-	moved func(cwd string, created time.Time) string // SetMoved
+	moved   func(cwd string, created time.Time) string // SetMoved
+	parents map[string]string                          // SetParent: subagent session -> the session that ran it
+}
+
+// SetParent marks session as a subagent of parent: Get still finds it,
+// List leaves it out.
+func (x *Index) SetParent(session, parent string) {
+	x.mu.Lock()
+	if x.parents == nil {
+		x.parents = map[string]string{}
+	}
+	x.parents[session] = parent
+	x.mu.Unlock()
 }
 
 // SetMoved gives the index the folder renames to apply: a session keeps
@@ -94,6 +110,7 @@ func (x *Index) SetMoved(f func(cwd string, created time.Time) string) {
 // view is an entry as listed, its cwd moved. Called with mu held.
 func (x *Index) view(e *entry) Session {
 	s := e.s
+	s.Parent = x.parents[s.ID]
 	if x.moved != nil && s.Cwd != "" {
 		s.Cwd = x.moved(s.Cwd, s.Created)
 	}
@@ -125,7 +142,7 @@ func (x *Index) List() []Session {
 	x.mu.Lock()
 	out := make([]Session, 0, len(x.files))
 	for _, e := range x.files {
-		if !e.helper {
+		if !e.helper && x.parents[e.s.ID] == "" {
 			out = append(out, x.view(e))
 		}
 	}

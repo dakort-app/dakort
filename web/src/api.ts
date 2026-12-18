@@ -76,6 +76,9 @@ export const api = {
     if (n !== undefined) q.set('n', String(n))
     return getJSON<Page>(`/api/sessions/${id}/rows?${q}`)
   },
+  // A session's subagents (the other agent, asked through Dakort's tool),
+  // by the call that started each.
+  subagents: (id: string) => getJSON<{ session: string; provider: string; tool?: string }[]>(`/api/sessions/${id}/subagents`),
   after: (id: string, off: number) => getJSON<Page>(`/api/sessions/${id}/rows?after=${off}`),
   // A CLI's sign-in run by the server (SignIn.tsx): start it, follow it,
   // hand Claude the pasted code.

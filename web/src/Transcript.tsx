@@ -4,7 +4,7 @@ import { api, HTTPError } from './api'
 import { landed as previewLanded, liveBlocks } from './live'
 import { providerOf } from './local'
 import { copyText } from './clip'
-import { CheckIcon, CopyIcon, Icon } from './icons'
+import { AgentIcon, CheckIcon, CopyIcon, Icon } from './icons'
 import { Markdown } from './Markdown'
 import { splitLine } from './mdrender'
 import { PromptText } from './PromptText'
@@ -13,7 +13,7 @@ import { answer, group, landed, type Item, type Part, type TaskNews } from './ro
 import { readableError, segments, splitWork } from './tools'
 import { useFoldWork } from './prefs'
 import { retryPrompt } from './Composer'
-import { Chevron, ErrorMark, Media, ProjectRoot, Thumb, ToolRow, ToolRun, WorkFold } from './ToolView'
+import { Chevron, ErrorMark, Media, ProjectRoot, SessionOf, Thumb, ToolRow, ToolRun, WorkFold } from './ToolView'
 import { dropPending, onCatchUp, onCollapse, setCacheLife, setContext, setLastReply, setReplyModel, setRowWindow, useStore, type Pending } from './store'
 import type { LiveBlock, Row } from './types'
 import { append, canReveal, collapse, fromTail, hasOlder, pinIndex, prepend, reveal, type Win } from './window'
@@ -492,6 +492,7 @@ export function Transcript({ id }: { id: string }) {
       <div className="transcript center faint loading">Loading…</div>
     )
   return (
+    <SessionOf.Provider value={id}>
     <ProjectRoot.Provider value={folder}>
       <div
         className="transcript"
@@ -535,6 +536,7 @@ export function Transcript({ id }: { id: string }) {
             live={liveLast && i === shown.length - 1}
             working={liveLast && i === shown.length - 1 && !liveText}
             retry={it === lastError ? tryAgain : undefined}
+            provider={codex ? 'codex' : 'claude'}
           />
           ),
         )}
@@ -595,6 +597,7 @@ export function Transcript({ id }: { id: string }) {
         <div ref={pad} className="scroll-pad" aria-hidden />
       </div>
     </ProjectRoot.Provider>
+    </SessionOf.Provider>
   )
 }
 
@@ -748,7 +751,7 @@ function when_(t: number, dated = false): string {
 // An item's key is its first row, which rows arriving below never change.
 // Older rows fetched above can extend an item upward and change that, so
 // the scroll anchor is its last row instead.
-function ItemView({ item, prev, prevEnd, anchor, end, live, working, retry }: { item: Item; prev?: Item; prevEnd?: string; anchor: string; end: string; live: boolean; working?: boolean; retry?: () => void }) {
+function ItemView({ item, prev, prevEnd, anchor, end, live, working, retry, provider }: { item: Item; prev?: Item; prevEnd?: string; anchor: string; end: string; live: boolean; working?: boolean; retry?: () => void; provider: string }) {
   // A compaction is a marker, not a message: no time over it (its time is
   // the label's tip), the stamp and the line stood stacked. A background
   // task's message carries its own time.
@@ -767,7 +770,7 @@ function ItemView({ item, prev, prevEnd, anchor, end, live, working, retry }: { 
       ) : item.kind === 'reply' ? (
         <ReplyView parts={item.parts} live={live} at={end} working={working} />
       ) : (
-        <Notice item={item} retry={retry} />
+        <Notice item={item} retry={retry} provider={provider} />
       )}
     </div>
   )
@@ -805,7 +808,7 @@ function CopyReply({ parts, at }: { parts: Part[]; at: string }) {
   )
 }
 
-function Notice({ item, retry }: { item: Extract<Item, { kind: 'notice' }>; retry?: () => void }) {
+function Notice({ item, retry, provider }: { item: Extract<Item, { kind: 'notice' }>; retry?: () => void; provider: string }) {
   if (item.tone === 'divider') return <Compaction item={item} at={when_(Date.parse(item.time))} />
   if (item.tone === 'output') {
     // A command's printout (/context, /usage): Markdown, in a card.
@@ -816,7 +819,7 @@ function Notice({ item, retry }: { item: Extract<Item, { kind: 'notice' }>; retr
     )
   }
   if (item.tone === 'error') return <ErrorNote text={item.text} retry={retry} />
-  if (item.tone === 'task' && item.tasks?.length) return <TaskMessage tasks={item.tasks} at={when_(Date.parse(item.time))} />
+  if (item.tone === 'task' && item.tasks?.length) return <TaskMessage tasks={item.tasks} at={when_(Date.parse(item.time))} provider={provider} />
   // Interrupted: when, muted beside it, as a reply's time (a turn that
   // ends here has no Copy line to carry one).
   const at = item.text === 'Interrupted' ? when_(Date.parse(item.time)) : ''
@@ -831,14 +834,16 @@ function Notice({ item, retry }: { item: Extract<Item, { kind: 'notice' }>; retr
 // TaskMessage is a background task's news as what it is, a message to
 // Claude that starts a new turn: a bubble on the right like a prompt, but
 // marked as the system's (its label, the task's name, how it ended, and
-// when), so the reply under it reads as its answer.
-function TaskMessage({ tasks, at }: { tasks: TaskNews[]; at: string }) {
+// when), so the reply under it reads as its answer. An agent's news
+// (a subagent, another session) carries the agent's mark, a command's
+// a terminal.
+function TaskMessage({ tasks, at, provider }: { tasks: TaskNews[]; at: string; provider: string }) {
   return (
     <div className="task-msg" role="note">
       {tasks.map((t, i) => (
         <div key={i} className="task-msg-one">
           <div className="task-msg-head">
-            <Icon name="bot" sm />
+            {/agent|session/i.test(t.label) ? <AgentIcon provider={provider} /> : <Icon name="square-terminal" sm />}
             <span>{t.label}</span>
             {i === 0 && at && <span className="reply-time">{at}</span>}
           </div>

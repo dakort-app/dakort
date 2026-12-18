@@ -97,6 +97,8 @@ type sendRequest struct {
 	// not saved as the session's choice; and the turn is an idle compaction.
 	modelOnce string
 	idle      bool
+	parent    string // a subagent's: the session that asked for it (subagent.go)
+	tool      string // and the tool call it runs for
 }
 
 type sendReply struct {
@@ -159,6 +161,7 @@ type runner struct {
 	settingsFile string                     // where setting is kept; memory only when empty
 	queued       map[string][]waiting       // by session: messages sent while a turn ran (queue.go)
 	jobs         map[string]*procs.Job      // by session: the register of what its processes start (leftovers.go)
+	sub          subagents                  // the ask-the-other-agent tool and who ran whom (subagent.go)
 	left         map[string][]procs.Info    // by session: what its last turn left running
 	stopped      bool
 }
@@ -177,6 +180,10 @@ func newRunner(h *hub, idx *index.Index, bin, codexBin string, onEnd func()) *ru
 		queued:  map[string][]waiting{},
 		jobs:    map[string]*procs.Job{},
 		left:    map[string][]procs.Info{},
+		sub: subagents{
+			byTok: map[string]*mcpLink{}, tokOf: map[string]string{},
+			parent: map[string]string{}, tool: map[string]string{}, wait: map[string]chan Ev{},
+		},
 	}
 }
 
@@ -267,12 +274,15 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 		if resume {
 			co.Resume = session
 		}
+		co.MCPURL = r.mcpURL(session, "codex", cwd, req.parent)
 		var cp *codex.Process
 		cp, err = codex.Start(context.Background(), co)
 		if err == nil && !resume {
 			// Codex picks the thread id; the turn and the prompt were
 			// filed under a placeholder.
+			old := session
 			session = r.rekey(t, cp.SessionID())
+			r.rekeyMCP(old, session)
 			reply.Session = session
 			if req.modelOnce != "" { // never for Codex, kept honest
 				log.Printf("session %s: a once-only model is not supported for Codex", session)
@@ -298,6 +308,15 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 		} else {
 			opts.SessionID = session
 		}
+		if url := r.mcpURL(session, "claude", cwd, req.parent); url != "" {
+			opts.MCPConfig = claudeMCP(url)
+			opts.AllowedTools = []string{mcpToolName("claude")}
+			if os.Getenv("MCP_TOOL_TIMEOUT") == "" {
+				// A subagent runs as long as its task takes; the CLI's
+				// default would end the call first.
+				opts.Env = append(opts.Env, "MCP_TOOL_TIMEOUT=86400000")
+			}
+		}
 		proc, err = claude.Start(context.Background(), opts)
 	}
 	if err != nil {
@@ -315,6 +334,10 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 	// One line per turn with what it runs as, so "it asked me even in
 	// Bypass" can be answered from the log (2026-11-10: it could not be).
 	log.Printf("session %s: turn, %s %s mode=%s", session, provider, ran, st.permissionMode)
+	if req.parent != "" {
+		r.linkChild(session, req.parent, req.tool) // before its turn is announced: never a tab of its own
+		log.Printf("session %s: subagent of %s", session, req.parent)
+	}
 	r.hub.publish(Ev{Type: "turn", Session: session, PromptID: req.PromptID, State: "starting", Idle: req.idle})
 	go r.run(t, proc, agent.Message{Text: req.Text, Images: req.Images})
 	return reply, nil

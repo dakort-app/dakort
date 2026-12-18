@@ -117,12 +117,15 @@ type Config struct {
 	Release    ReleaseConfig   // the notice of a newer release (release.go); off unless On
 	CLIUpdate  CLIUpdateConfig // a daily `claude update` (cliupdate.go); off unless On
 	WarmModels bool            // ask the CLIs for their model lists at start, for the picker
+	Self       string          // this server's loopback base URL (http://127.0.0.1:3002), for the ask-the-other-agent tool; none when empty
+	Subagents  string          // where subagent links are kept (subagent.go)
 	Version    string          // the build, told to every page in its snapshot (a page from an older build reloads itself)
 	UIDir      string          // serve the UI from this folder instead of the built-in one, re-read when it changes (uidir.go)
 	Devices    func() Devices  // where other devices reach this computer (devices.go); nothing known when nil
 }
 
 type Server struct {
+	later  laterNames // renames waiting for a turn to end (renamelater.go)
 	ui     *uiServer
 	token  string
 	idx    *index.Index
@@ -219,6 +222,10 @@ func New(c Config) *Server {
 		}()
 	}
 	s.runner.loadSettings(c.Settings)
+	s.runner.sub.self = strings.TrimRight(c.Self, "/")
+	s.runner.loadSubagents(c.Subagents)
+	s.hub.onDone = s.runner.subagentDone
+	s.hub.parentOf = s.runner.parentOf
 	s.done.Add(1)
 	go s.poll()
 	if c.Compact.On {
@@ -287,6 +294,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/files/synctex/edit", s.syncEdit)
 	mux.HandleFunc("POST /api/sessions", s.newSession)
 	mux.HandleFunc("GET /api/sessions/{id}/rows", s.rows)
+	mux.HandleFunc("GET /api/sessions/{id}/subagents", s.subagentsOf)
 	mux.HandleFunc("POST /api/sessions/{id}/send", s.send)
 	mux.HandleFunc("POST /api/sessions/{id}/seen", s.markSeen)
 	mux.HandleFunc("POST /api/sessions/{id}/permissions/{req}", s.permission)
@@ -334,7 +342,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/terms/{id}/close", s.termClose)
 	mux.HandleFunc("GET /api/assets/{name}", s.asset)
 	mux.Handle("GET /", s.ui)
-	return s.auth(mux)
+	authed := s.auth(mux)
+	// The subagent tool's MCP server: called by the CLIs this server runs,
+	// with a token in the path in place of the cookie (subagent.go).
+	tool := http.HandlerFunc(s.mcp)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tok, ok := strings.CutPrefix(r.URL.Path, "/mcp/"); ok && tok != "" && !strings.Contains(tok, "/") {
+			r.SetPathValue("token", tok)
+			tool.ServeHTTP(w, r)
+			return
+		}
+		authed.ServeHTTP(w, r)
+	})
 }
 
 // uiTypes are the content types of the UI's files, fixed here: on Windows
@@ -509,6 +528,9 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	for i, sess := range list {
 		if ours[sess.HeldBy] {
 			sess.HeldBy = 0 // our own CLI; not a warning
+		}
+		if t := s.laterTitle(sess.ID, sess.Title); t != "" {
+			sess.Title = t // a rename waiting for its turn to end
 		}
 		st := s.runner.settingsOf(sess.ID)
 		out[i] = sessionView{Session: sess, Running: s.runner.running(sess.ID),

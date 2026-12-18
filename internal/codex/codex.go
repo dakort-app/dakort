@@ -47,6 +47,9 @@ type Options struct {
 	// WebSearch is Codex's web_search mode for the thread (disabled,
 	// cached or live); Codex's own default (cached) when empty.
 	WebSearch string
+	// MCPURL adds Dakort's own MCP server (the subagent tool) at this
+	// address, on top of the user's servers.
+	MCPURL string
 
 	Env []string // added to the inherited environment
 
@@ -283,8 +286,22 @@ func (p *Process) open(ctx context.Context) error {
 	if p.opts.Model != "" {
 		params["model"] = p.opts.Model
 	}
+	config := map[string]any{}
 	if p.opts.WebSearch != "" {
-		params["config"] = map[string]any{"web_search": p.opts.WebSearch}
+		config["web_search"] = p.opts.WebSearch
+	}
+	if p.opts.MCPURL != "" {
+		// Dotted keys: added beside the user's mcp_servers, not in place
+		// of them. A subagent runs as long as its task takes.
+		config["mcp_servers.dakort.url"] = p.opts.MCPURL
+		config["mcp_servers.dakort.tool_timeout_sec"] = 86400
+		// Without it Codex asks first, as an MCP elicitation this client
+		// cannot answer, and the call never runs (measured 2026-12-17).
+		// The subagent asks for its own approvals.
+		config["mcp_servers.dakort.default_tools_approval_mode"] = "approve"
+	}
+	if len(config) > 0 {
+		params["config"] = config
 	}
 	method := "thread/start"
 	if p.opts.Resume != "" {

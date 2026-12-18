@@ -122,11 +122,15 @@ export type LiveTurnJSON = {
   idle?: boolean // housekeeping the server runs (compact, rename)
   blocks?: Record<string, LiveBlock>
   permissions?: Permission[]
+  parent?: string // a subagent's: the session that asked for it
+  tool?: string // and the tool call it runs for
 }
 
 export type Ev = {
   type: string
   session?: string
+  parent?: string // a subagent's turn: the session that asked for it
+  tool?: string // and the tool call it runs for
   promptId?: string
   state?: string
   index?: number

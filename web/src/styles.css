@@ -348,11 +348,33 @@ body {
   height: 100%;
   overflow: hidden;
 }
+/* iOS 26 gives a Home Screen app (black-translucent status bar) a page
+   short by the status bar's height while the page is no taller than
+   that, and everything, fixed layers too, stops above a blank band at
+   the bottom (WebKit 301108). A root at least the full screen tall makes
+   it give the whole screen; the 100lvh cap keeps that from scrolling.
+   Not while the keyboard is up (keyboard.ts): the keyboard covers the
+   bottom anyway, and the taller root made iOS stop the scroll short,
+   leaving a gap between the composer and the keys. */
+@media (display-mode: standalone) {
+  html:not([data-keyboard]) {
+    min-height: min(100lvh, calc(100% + env(safe-area-inset-top)));
+  }
+}
 #root {
   height: 100dvh;
   display: flex;
   flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+/* The keyboard is up (keyboard.ts): the app fills what it leaves of the
+   screen, so the composer sits right on the keys. */
+:root[data-keyboard] #root {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-height, 100dvh);
 }
 button,
 input,

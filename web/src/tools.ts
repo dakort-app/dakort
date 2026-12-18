@@ -24,6 +24,10 @@ export type ToolHead = {
 // where the call has one, else words made from it (cmdlabel.ts for a
 // command), and for files the file's name (the whole path is the tip).
 // A command, a pattern or a script never shows here: the open row has it.
+// subagentOf is the agent a call of Dakort's subagent tool asks: "codex",
+// "claude", or "" for any other tool.
+export const subagentOf = (name?: string) => (name === 'mcp__dakort__codex' ? 'codex' : name === 'mcp__dakort__claude' ? 'claude' : '')
+
 export function toolHead(use: Block): ToolHead {
   const inp = inputOf(use)
   const name = use.name ?? 'tool'
@@ -56,6 +60,11 @@ export function toolHead(use: Block): ToolHead {
     case 'Task':
     case 'Agent':
       return { verb: said || 'Run an agent', target: '', mono: false, tip: '' }
+    case 'mcp__dakort__codex':
+    case 'mcp__dakort__claude': {
+      const who = name.endsWith('codex') ? 'Codex' : 'Claude'
+      return { verb: 'Ask ' + who, target: str(inp, 'description') || oneLine(str(inp, 'prompt')), mono: false, tip: str(inp, 'prompt') }
+    }
     case 'TodoWrite': {
       const n = Array.isArray(inp.todos) ? inp.todos.length : 0
       return { verb: 'Update the to-do list', target: n ? `${n} item${n === 1 ? '' : 's'}` : '', mono: false, tip: '' }
@@ -247,6 +256,8 @@ const kinds: [RegExp, string, string, string][] = [
   [/^(Grep|Glob|WebSearch)$/, 'ran', 'search', 'searches'],
   [/^WebFetch$/, 'fetched', 'page', 'pages'],
   [/^(Task|Agent)$/, 'ran', 'agent', 'agents'],
+  [/^mcp__dakort__codex$/, 'asked', 'Codex', 'Codex'],
+  [/^mcp__dakort__claude$/, 'asked', 'Claude', 'Claude'],
 ]
 
 // summary is a run's line: what its calls did in words ("Read 3 files ·

@@ -563,14 +563,17 @@ test('the model menu turns between Claude and Codex', async ({ page }, info) => 
   const heightAt = (await m.panel.boundingBox())!.height
 
   // Codex's tab: its page, no check, the same layout with the settings
-  // that apply to Codex (Effort, no switches); turning picks nothing.
+  // that apply to Codex (Effort, no switches); turning makes the session
+  // Codex's, on its Default, when Codex can run.
   await m.tab('codex').click()
   await expect(m.tab('codex')).toHaveAttribute('aria-selected', 'true')
   await expect(m.page('claude')).toBeHidden()
   await expect(m.shown).toHaveAttribute('data-agent', 'codex')
   if (cfg.codex?.models.length) await expect(m.shown.locator('.effort-select[aria-label^="Effort:"]')).toHaveCount(1)
   await expect(m.shown.getByRole('switch')).toHaveCount(0)
-  await expect(m.chip).toHaveText(before!)
+  const codexOn = !!cfg.codex?.models.length
+  if (codexOn) await expect(m.chip.locator('.agent-icon.codex')).toHaveCount(1)
+  else await expect(m.chip).toHaveText(before!)
   // No shift: the switch stays put and the panel keeps its height, at
   // once and a second later, with the pointer moved away too.
   expect(Math.round((await m.tab('codex').boundingBox())!.y)).toBe(Math.round(tabsAt.y))
@@ -583,7 +586,7 @@ test('the model menu turns between Claude and Codex', async ({ page }, info) => 
     const more = m.shown.getByRole('button', { name: /^More models/ })
     if (await more.count()) await more.click()
     await expect(m.shown.locator('[role=option]')).toHaveCount(cfg.codex.models.length + 1)
-    await expect(m.shown.locator('[role=option][aria-selected=true]')).toHaveCount(0)
+    await expect(m.shown.locator('[role=option][aria-selected=true]')).toHaveCount(1) // its Default
     await expect(m.shown).not.toContainText('Opens a new') // a pick switches this session, in place
   } else {
     await expect(m.shown.locator('.picker-off')).toBeVisible()
@@ -595,9 +598,11 @@ test('the model menu turns between Claude and Codex', async ({ page }, info) => 
   expect((await m.tab('codex').boundingBox())!.y - (await m.panel.boundingBox())!.y).toBeLessThan(info.project.name === 'desktop' ? 16 : 80)
   await page.keyboard.press('Escape')
   await expect(m.panel).toHaveCount(0)
-  // Reopened: back on the session's own page.
+  // Reopened: on the session's own page, Codex's now; back to Claude.
   await m.chip.click()
-  await expect(m.shown).toHaveAttribute('data-agent', 'claude')
+  await expect(m.shown).toHaveAttribute('data-agent', codexOn ? 'codex' : 'claude')
+  if (codexOn) await m.tab('claude').click()
+  await expect(m.chip.locator('.agent-icon.claude')).toHaveCount(1)
   await page.keyboard.press('Escape')
 
   // Keyboard: opened from the chip the focus is on the model in use; Right
@@ -877,8 +882,9 @@ test('a Codex model in an empty session switches it to Codex', async ({ page }) 
   // A new session has no idle compaction to set yet.
   await expect(m.shown.getByRole('switch', { name: 'Compact when idle' })).toHaveCount(0)
   await m.tab('codex').click()
-  // Turned, not switched; no note: nothing to carry.
-  await expect(page.locator('.tab.active .agent-icon.claude')).toHaveCount(1)
+  // The tab switches the session to Codex, on its Default; no note:
+  // nothing to carry.
+  await expect(page.locator('.tab.active .agent-icon.codex')).toHaveCount(1)
   await expect(m.shown.locator('.picker-page-note')).toHaveCount(0)
   await m.shown.locator('[role=option]', { hasText: target.label }).first().click()
   // Switched in place; the panel stays on Codex's page, now the session's.

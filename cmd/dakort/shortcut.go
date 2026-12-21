@@ -40,6 +40,10 @@ func openMain(args []string) {
 	// the token the page asks for the password.
 	url := base + "/"
 	if t := readToken(*data); t != "" {
+		if !isDakort(base, t) {
+			fmt.Printf("Something other than Dakort is answering on %s, so the login is not sent to it.\nStop that program, or run Dakort on another port (dakort setup -port).\n", base)
+			os.Exit(1)
+		}
 		url = base + "/login?token=" + t
 	}
 	openBrowser(url)

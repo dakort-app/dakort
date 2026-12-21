@@ -1,4 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { api, type CliAuth } from './api'
+import { useConfig } from './config'
+import { CopyButton } from './Devices'
+import { AgentIcon } from './icons'
 import { lastFolder } from './local'
 import { type Fault, OpenFolder, Problem, ProjectRow, openProject } from './OpenFolder'
 import { baseName, folderHash } from './route'
@@ -66,6 +70,7 @@ export function Home() {
         <main className="home-main">
           <h1 className="home-title">Open a project</h1>
           <p className="home-hint">Pick a folder. The ones Claude Code or Codex worked in come first.</p>
+          <Agents />
           {error && <Problem title="Could not list your projects." why={error} retry={() => refreshLists()} className="home-problem" />}
           {recent.length > 0 && (
             <ul className="list home-recent" aria-label="Recent projects">
@@ -83,6 +88,66 @@ export function Home() {
       {picking && <OpenFolder onClose={() => setPicking(false)} />}
       {devices && <Devices onClose={() => setDevices(false)} />}
     </div>
+  )
+}
+
+const SignIn = lazy(() => import('./SignIn').then((m) => ({ default: m.SignIn })))
+
+// Agents says, on the first page, whether Claude Code and Codex are ready:
+// installed and signed in, or what to do about it, there and then (the
+// sign-in runs from the page). Before, a missing sign-in showed only once
+// a turn had failed on it.
+function Agents() {
+  const cfg = useConfig()
+  const [auth, setAuth] = useState<CliAuth[] | null>(null)
+  const [signing, setSigning] = useState<string>('')
+  const check = (fresh = false) => api.cliAuth(fresh).then(setAuth, () => {})
+  useEffect(() => {
+    check()
+  }, [])
+  if (!auth) return null
+  return (
+    <ul className="home-agents" aria-label="Agents">
+      {auth.map((a) => {
+        const name = a.name === 'codex' ? 'Codex' : 'Claude Code'
+        const cli = cfg.clis?.find((c) => c.name === a.name)
+        const ready = a.found && a.signedIn !== false
+        return (
+          <li key={a.name} className={'home-agent' + (ready ? ' ready' : '')}>
+            <div className="home-agent-row">
+              <AgentIcon provider={a.name} size={16} />
+              <b>{name}</b>
+              <span className="grow" />
+              {ready ? (
+                <span className="home-agent-ok">Ready</span>
+              ) : !a.found ? (
+                <span className="home-agent-ok off">Not installed</span>
+              ) : signing === a.name ? (
+                <button type="button" className="link-button" onClick={() => (setSigning(''), check(true))}>
+                  Check again
+                </button>
+              ) : (
+                <Button variant="outline" size="sm" onClick={() => setSigning(a.name)}>
+                  Sign in
+                </Button>
+              )}
+            </div>
+            {!a.found && cli?.install && (
+              <div className="home-agent-how">
+                In {cli.shell}, run <code>{cli.install}</code>
+                <CopyButton text={cli.install} what="the command" />
+                then reload this page.
+              </div>
+            )}
+            {signing === a.name && (
+              <Suspense fallback={null}>
+                <SignIn cli={a.name} />
+              </Suspense>
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 

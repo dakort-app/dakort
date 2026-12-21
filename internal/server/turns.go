@@ -120,6 +120,7 @@ type sessionSettings struct {
 // for background tasks.
 type turn struct {
 	session  string
+	mcpFile  string // Claude's MCP config, until the CLI has read it (subagent.go)
 	promptID string
 	prompt   string // its text, to tell its echo from a queued notice's
 	idle     bool   // an idle compaction, not a turn someone sent
@@ -309,7 +310,15 @@ func (r *runner) send(session string, req sendRequest) (sendReply, error) {
 			opts.SessionID = session
 		}
 		if url := r.mcpURL(session, "claude", cwd, req.parent); url != "" {
-			opts.MCPConfig = claudeMCP(url)
+			// In a file only this account can read, not on the command
+			// line, where other accounts' ps would show the URL's token.
+			f, err := writeMCPConfig(claudeMCP(url))
+			if err != nil {
+				r.release(t, true)
+				return sendReply{}, &httpError{status: 500, msg: "writing the MCP config: " + err.Error()}
+			}
+			t.mcpFile = f
+			opts.MCPConfig = f
 			opts.AllowedTools = []string{mcpToolName("claude")}
 			if os.Getenv("MCP_TOOL_TIMEOUT") == "" {
 				// A subagent runs as long as its task takes; the CLI's
@@ -464,6 +473,7 @@ func (r *runner) sendHeld(t *turn, st sessionSettings, req sendRequest, cwd stri
 // for a turn that never started, so the same send can be retried.
 func (r *runner) release(t *turn, forget bool) {
 	r.mu.Lock()
+	dropMCPConfig(t)
 	if r.turns[t.session] == t {
 		delete(r.turns, t.session)
 	}
@@ -686,6 +696,7 @@ func (r *runner) run(t *turn, proc process, msg agent.Message) {
 			// Each turn starts with one: the one sent, or one the CLI starts
 			// itself when a background task ends or a monitor prints.
 			r.mu.Lock()
+			dropMCPConfig(t) // read by now
 			t.open, t.held = true, false
 			t.inits++
 			t.model = ev.Model
@@ -899,6 +910,9 @@ func (r *runner) closeIfIdle(t *turn, proc process) {
 
 // stopTask stops one background task of the session's process.
 func (r *runner) stopTask(session, task string) error {
+	if sub, err := r.stopSubTask(session, task); sub {
+		return err
+	}
 	r.mu.Lock()
 	t := r.turns[session]
 	var proc process

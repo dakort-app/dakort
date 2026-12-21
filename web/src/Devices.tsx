@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 export function Devices({ onClose }: { onClose: () => void }) {
   const [st, setSt] = useState<DevicesState | null>(null)
   const [err, setErr] = useState('')
+  const [ended, setEnded] = useState(false)
   const [changing, setChanging] = useState(false)
   const [p1, setP1] = useState('')
   const [p2, setP2] = useState('')
@@ -210,9 +211,14 @@ export function Devices({ onClose }: { onClose: () => void }) {
             <p className="warn small">Anyone on that network gets the login page. The password is all that guards this computer.</p>
           </>
         )}
-        <div>
+        <div className="row-buttons justify-start">
           <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
             {st.passwordSet ? 'Change password' : 'Set a password'}
+          </Button>
+          {/* Every other browser and phone logged in to this computer has
+              to log in again; this one stays (server/logins.go). */}
+          <Button variant="outline" size="sm" disabled={ended} onClick={() => api.endOtherLogins().then(() => setEnded(true), (e) => setErr(e instanceof Error ? e.message : String(e)))}>
+            {ended ? 'Other devices logged out' : 'Log out other devices'}
           </Button>
         </div>
       </>

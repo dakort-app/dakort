@@ -149,8 +149,9 @@ type hub struct {
 	update string                  // the tag being installed by itself (release.go), in every snapshot
 	ui     string                  // the UI folder's fingerprint (uidir.go), in every snapshot
 
-	onDone   func(Ev)                                   // a turn's done, after it is published (subagent.go); set before any turn starts
-	parentOf func(session string) (parent, tool string) // a subagent's parent, for its turn events (subagent.go)
+	onDone     func(Ev)                                   // a turn's done, after it is published (subagent.go); set before any turn starts
+	parentOf   func(session string) (parent, tool string) // a subagent's parent, for its turn events (subagent.go)
+	extraTasks func(session string) []agent.Task          // its subagents at work, added to its tasks (subagent.go)
 }
 
 func newHub() *hub {
@@ -165,6 +166,11 @@ func newHub() *hub {
 }
 
 func (h *hub) publish(e Ev) {
+	if e.Type == "tasks" && h.extraTasks != nil {
+		if more := h.extraTasks(e.Session); len(more) > 0 {
+			e.Tasks = append(append([]agent.Task(nil), e.Tasks...), more...)
+		}
+	}
 	if e.Type == "turn" && e.Parent == "" && h.parentOf != nil {
 		e.Parent, e.Tool = h.parentOf(e.Session)
 	}

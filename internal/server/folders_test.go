@@ -322,3 +322,57 @@ func TestPing(t *testing.T) {
 	}
 	t.Fatal("no ping within 5 s")
 }
+
+// A folder opened through a symlink opens as its sessions name it: the
+// CLIs record the resolved path (/tmp is /private/tmp on a Mac).
+func TestOpenFolderThroughSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	root := t.TempDir()
+	real, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	empty, _ := filepath.EvalSymlinks(t.TempDir())
+	link2 := filepath.Join(root, "link2")
+	if err := os.Symlink(empty, link2); err != nil {
+		t.Fatal(err)
+	}
+	projects := filepath.Join(root, "projects")
+	writeSession(t, filepath.Join(projects, "A", "a.jsonl"), cwdRow("a1", real, time.Now().Add(-time.Hour)))
+	idx := &index.Index{Root: projects, Registry: filepath.Join(root, "sessions")}
+	s := server.New(server.Config{Token: token, Index: idx, Assets: transcript.Dir(filepath.Join(root, "assets")), Folders: filepath.Join(root, "cfg", "folders.json")})
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	t.Cleanup(s.Close)
+	for _, c := range []struct{ open, want string }{{link, real}, {link2, empty}} {
+		code, out := post(t, srv.URL+"/api/folders/open", map[string]string{"path": c.open})
+		var opened struct{ Path string }
+		if code != 200 || json.Unmarshal([]byte(out), &opened) != nil || opened.Path != c.want {
+			t.Errorf("open %q: %d %s (want path %q)", c.open, code, out, c.want)
+		}
+	}
+	if fs := getFolders(t, srv.URL); len(fs) != 2 {
+		t.Errorf("folders: %+v (want the two resolved ones)", fs)
+	}
+}
+
+// A path typed as ~ is the home folder, in Browse as in Open.
+func TestBrowseHomeTilde(t *testing.T) {
+	root := t.TempDir()
+	idx := &index.Index{Root: filepath.Join(root, "projects"), Registry: filepath.Join(root, "sessions")}
+	s := server.New(server.Config{Token: token, Index: idx, Assets: transcript.Dir(filepath.Join(root, "assets")), Folders: filepath.Join(root, "cfg", "folders.json")})
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	t.Cleanup(s.Close)
+	home, _ := os.UserHomeDir()
+	var l struct{ Path string }
+	if resp, body := fetch(t, srv.URL+"/api/browse?path="+url.QueryEscape("~"), token); resp.StatusCode != 200 || json.Unmarshal(body, &l) != nil || l.Path != home {
+		t.Errorf("browse ~: %d %s (want %q)", resp.StatusCode, body, home)
+	}
+}

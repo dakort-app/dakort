@@ -26,6 +26,7 @@ var (
 	procDeleteAttributeList     = kernel32.NewProc("DeleteProcThreadAttributeList")
 	procCreateJobObject         = kernel32.NewProc("CreateJobObjectW")
 	procSetInformationJobObject = kernel32.NewProc("SetInformationJobObject")
+	procQueryInformationJob     = kernel32.NewProc("QueryInformationJobObject")
 	procAssignProcessToJob      = kernel32.NewProc("AssignProcessToJobObject")
 	procResumeThread            = kernel32.NewProc("ResumeThread")
 )
@@ -237,4 +238,22 @@ func (t *conPTY) Close() error {
 		t.out.Close()
 	})
 	return nil
+}
+
+// jobAccounting is JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.
+type jobAccounting struct {
+	totalUser, totalKernel, periodUser, periodKernel        int64
+	pageFaults, totalProcesses, activeProcesses, terminated uint32
+}
+
+// Busy: the job holds more than the shell (and the console host, which
+// ConPTY starts outside it).
+func (t *conPTY) Busy() bool {
+	if t.job == 0 {
+		return false
+	}
+	var info jobAccounting
+	const jobObjectBasicAccountingInformation = 1
+	r, _, _ := procQueryInformationJob.Call(uintptr(t.job), jobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), 0)
+	return r != 0 && info.activeProcesses > 1
 }

@@ -95,7 +95,13 @@ export function OpenFolder(props: { onClose: () => void }) {
   const [typing, setTyping] = useState(false)
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
   const needle = q.trim().toLowerCase()
-  const recent = folders.filter((f) => !f.open && !f.missing && (!needle || f.path.toLowerCase().includes(needle)))
+  const closed = folders.filter((f) => !f.open && !f.missing)
+  const recent = closed.filter((f) => !needle || f.path.toLowerCase().includes(needle))
+  // A path typed or pasted in the field opens straight away: a first
+  // project, or a folder no session has used, needed Browse before (a
+  // tester stalled there). ~ is the home folder (the server reads it).
+  const typed = q.trim()
+  const asPath = /^(~([\\/]|$)|\/|[A-Za-z]:[\\/]|\\\\)/.test(typed)
   const pick = async (path: string) => {
     try {
       await openProject(path)
@@ -118,18 +124,28 @@ export function OpenFolder(props: { onClose: () => void }) {
         <div className="filter-row">
           <span className="filter-box">
             <SearchIcon />
-            <Input className="filter h-8 pl-[calc(var(--sp-3)+var(--icon)+var(--sp-3)-1px)]" type="search" autoFocus={!coarse} onFocus={() => setTyping(true)} placeholder="Filter recent projects" aria-label="Filter recent projects" value={q} onChange={(e) => setQ(e.target.value)} />
+            <Input className="filter h-8 pl-[calc(var(--sp-3)+var(--icon)+var(--sp-3)-1px)]" type="search" autoFocus={!coarse} onFocus={() => setTyping(true)} placeholder="Filter, or paste a folder path" aria-label="Filter recent projects, or a folder path to open" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && asPath && (e.preventDefault(), pick(typed))} />
           </span>
-          <Button variant="outline" size="icon-sm" className="size-8 text-muted-foreground hover:text-foreground" data-tip="Browse folders" aria-label="Browse folders" onClick={() => setBrowsing(true)}>
+          <Button variant="outline" size="sm" className="h-8 gap-1.5 text-muted-foreground hover:text-foreground" onClick={() => setBrowsing(true)}>
             <Icon name="folder-open" />
+            Browse
           </Button>
         </div>
         {err && <Problem {...err} className="in-sheet" />}
         <ul className="list scroll">
+          {asPath && (
+            <li className="item open-typed" role="button" tabIndex={0} onKeyDown={activate(() => pick(typed))} onClick={() => pick(typed)}>
+              <FolderIcon />
+              <span className="grow ellipsis">
+                Open <b>{typed}</b>
+              </span>
+              <span className="faint small">Enter</span>
+            </li>
+          )}
           {recent.map((f) => (
             <ProjectRow key={f.path} f={f} bare showPath={recent.some((g) => g !== f && baseName(g.path) === baseName(f.path))} onPick={pick} />
           ))}
-          {!recent.length && <li className="faint pad">Nothing matches.</li>}
+          {!recent.length && !asPath && <li className="faint pad">{closed.length ? 'Nothing matches.' : 'No other projects yet. Browse to a folder, or paste its path above.'}</li>}
         </ul>
       </div>
     </div>
@@ -294,7 +310,9 @@ function Browse(props: { onPick: (path: string) => void; onBack: () => void; onC
                   </button>
                 </Fragment>
               ))}
-              <button type="button" className="crumb-end" aria-label="Type a folder path" onClick={() => edit(list?.path ?? '', true)} />
+              <button type="button" className="crumb-end" aria-label="Type a folder path" title="Type a folder path" onClick={() => edit(list?.path ?? '', true)}>
+                <Icon name="pencil" sm />
+              </button>
             </div>
           )}
           <SortMenu byName={!byDate} onChange={(name) => sortBy(!name)} size="icon-sm" className="size-8" />

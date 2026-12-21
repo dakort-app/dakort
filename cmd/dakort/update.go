@@ -182,7 +182,7 @@ func update(o updateOpts, out io.Writer) error {
 		return err
 	}
 	base := fmt.Sprintf("http://127.0.0.1:%d", o.port)
-	if !(svc.installed() && svc.running() && answering(base)) {
+	if !(svc.installed() && svc.running() && answering(base) && isDakort(base, token)) {
 		fmt.Fprintf(out, "%s staged at %s; %s takes it at its next start\n", rel.Tag, svc.staged(), o.name)
 		return nil
 	}

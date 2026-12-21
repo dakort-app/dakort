@@ -126,8 +126,32 @@ func TestAuth(t *testing.T) {
 		t.Fatalf("login: %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	cs := resp.Cookies()
-	if len(cs) != 1 || cs[0].Name != "dakort_token" || cs[0].Value != token || !cs[0].HttpOnly || cs[0].SameSite != http.SameSiteStrictMode {
+	if len(cs) != 1 || cs[0].Name != "dakort_token" || !isLogin(cs[0].Value) || !cs[0].HttpOnly || cs[0].SameSite != http.SameSiteStrictMode {
 		t.Errorf("login cookie: %+v", cs)
+	}
+	if len(cs) == 1 {
+		// The login works, and Log out other devices ends every other one.
+		mine := cs[0].Value
+		other, _ := fetch(t, f.srv.URL+"/login?token="+token, "")
+		theirs := other.Cookies()[0].Value
+		for _, v := range []string{mine, theirs} {
+			if resp, _ := fetch(t, f.srv.URL+"/api/sessions", v); resp.StatusCode != 200 {
+				t.Errorf("login %q: %d", v[:6], resp.StatusCode)
+			}
+		}
+		req, _ := http.NewRequest("POST", f.srv.URL+"/api/logins/end-others", strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", f.srv.URL)
+		req.AddCookie(&http.Cookie{Name: "dakort_token", Value: mine})
+		if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+			t.Fatalf("end others: %v %v", err, resp)
+		}
+		if resp, _ := fetch(t, f.srv.URL+"/api/sessions", mine); resp.StatusCode != 200 {
+			t.Errorf("own login after ending the others: %d", resp.StatusCode)
+		}
+		if resp, _ := fetch(t, f.srv.URL+"/api/sessions", theirs); resp.StatusCode != 401 {
+			t.Errorf("another login after ending the others: %d, want 401", resp.StatusCode)
+		}
 	}
 
 	// A device with the cookie from before the rename is let in and given
@@ -146,7 +170,7 @@ func TestAuth(t *testing.T) {
 	for _, c := range resp.Cookies() {
 		got[c.Name] = c
 	}
-	if c := got["dakort_token"]; c == nil || c.Value != token || !c.HttpOnly {
+	if c := got["dakort_token"]; c == nil || !isLogin(c.Value) || !c.HttpOnly {
 		t.Errorf("old cookie: new one not set: %+v", resp.Cookies())
 	}
 	if c := got["made_token"]; c == nil || c.MaxAge >= 0 {
@@ -334,3 +358,6 @@ func TestBigSession(t *testing.T) {
 		t.Errorf("older page: %d, %d KB", resp.StatusCode, len(body)>>10)
 	}
 }
+
+// isLogin is a cookie value holding a browser's own login, not the token.
+func isLogin(v string) bool { return strings.HasPrefix(v, "s1.") && v != token }

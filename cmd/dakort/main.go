@@ -55,8 +55,12 @@ func main() {
 		case "clis":
 			clisMain(os.Args[2:])
 			return
+		case "help":
+			usage()
+			return
 		}
 	}
+	flag.Usage = usage
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	// Loopback, plus this machine's Tailscale addresses (-tailscale), which
 	// is how the phone reaches it. Never all interfaces: anything beyond
@@ -77,6 +81,13 @@ func main() {
 	uiDir := flag.String("ui-dir", "", "serve the web UI from this folder instead of the built-in one, and reload open pages when it changes (a UI-only change goes live without a restart)")
 	logPath := flag.String("log", "", "append the log to this file, rolled over at 5 MB (the macOS and Linux services; the Windows task's wrapper redirects instead)")
 	flag.Parse()
+	// A word that is no command (a typo, "dakort start") would have started
+	// a server on the default port.
+	if flag.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "dakort: no command %q\n\n", flag.Arg(0))
+		usage()
+		os.Exit(2)
+	}
 	if *showVersion {
 		fmt.Println("dakort", version)
 		// The service runs from its own copy, which updates itself; when
@@ -152,6 +163,7 @@ func main() {
 		Seen:       filepath.Join(cfg, "seen.json"),
 		Tabs:       filepath.Join(cfg, "tabs.json"),
 		Password:   filepath.Join(cfg, "password.json"),
+		Logins:     filepath.Join(cfg, "logins.json"),
 		Trash:      filepath.Join(cache, "trash"),
 		Settings:   filepath.Join(cfg, "sessions.json"),
 		Subagents:  filepath.Join(cfg, "subagents.json"),
@@ -176,6 +188,11 @@ func main() {
 	}
 	ln, err := net.Listen("tcp", addrs[0])
 	if err != nil {
+		if inUse(err) && !*service {
+			log.Fatalf("%s is taken, most likely by Dakort already running (the service dakort setup installs).\n"+
+				"  Open it with:        dakort open\n"+
+				"  Or run another one:  dakort -addr 127.0.0.1:3010", addrs[0])
+		}
 		log.Fatal(err)
 	}
 	announce(ln, token, tokenPath, *service)
@@ -367,6 +384,29 @@ func listenLater(srv *http.Server, addr, token, tokenPath string, service bool) 
 
 // announce prints the login link. As a service the output goes to a log
 // file, so the link names the token file instead of carrying the token.
+// inUse is a listen that failed because something holds the port.
+func inUse(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "address already in use") || strings.Contains(m, "only one usage of each socket address")
+}
+
+// usage is dakort -h: the commands, then the server's flags.
+func usage() {
+	out := flag.CommandLine.Output()
+	fmt.Fprint(out, `Dakort runs Claude Code and Codex sessions in your browser.
+
+usage:
+  dakort setup      install Dakort as a background service and open it (run this first)
+  dakort open       open the running Dakort in the browser, signed in
+  dakort update     install the latest release
+  dakort clis       install or update the Claude Code and Codex CLIs
+  dakort [flags]    run the server in this terminal
+
+Each command takes -h. Flags of the server:
+`)
+	flag.PrintDefaults()
+}
+
 func announce(ln net.Listener, token, tokenPath string, service bool) {
 	host, port, _ := net.SplitHostPort(ln.Addr().String())
 	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {

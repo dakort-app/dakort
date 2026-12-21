@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react'
 import { SettingsMenu } from './FolderBar'
 import { ChangesIcon, FilesIcon, SettingsIcon, TerminalIcon, TrashIcon } from './icons'
-import { Mark } from './mark'
 import { cn } from '@/lib/utils'
 
 // The activity bar, as VS Code's (and Obsidian's ribbon): a narrow column
-// at the window's left edge, laptop only. Dakort's mark on top, then one
-// button per sidebar view, the one shown marked by a bar on its left edge
+// at the window's left edge, laptop only. One button per sidebar view, the
+// first on the tab bar's line, the one shown marked by a bar on its left edge
 // and its icon at full strength; then the panels the editor can show
 // (the terminal); the trash (Trash.tsx) and the settings at its foot. A view's
 // button again hides the sidebar, and the bar stays when it is hidden. On
@@ -27,9 +26,6 @@ type Props = {
 export function ActivityBar({ view, onView, changes, terminal, onTerminal, onDevices, onTrash }: Props) {
   return (
     <nav className="activity-bar" aria-label="Views">
-      <div className="activity-mark" aria-hidden="true">
-        <Mark />
-      </div>
       <Item tip="File explorer" on={view === 'files'} onClick={() => onView('files')} pressed={view === 'files'}>
         <FilesIcon />
       </Item>

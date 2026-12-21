@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dakort-app/dakort/internal/agent"
 )
 
 // mcpLink is what a token stands for: the calling session and where it runs.
@@ -41,6 +43,82 @@ type subagents struct {
 	parent map[string]string  // subagent session -> the session that ran it
 	tool   map[string]string  // subagent session -> the tool call it ran for
 	wait   map[string]chan Ev // subagent session -> its turn's done
+
+	// running: each session's subagents at work, as background tasks, so
+	// the composer shows a chip for each like the CLI's own agents.
+	running map[string][]agent.Task
+}
+
+// subTaskPrefix marks a subagent's task id: "dakort:" and its session.
+const subTaskPrefix = "dakort:"
+
+// subTasks is a session's subagents at work, as tasks (hub.extraTasks).
+func (r *runner) subTasks(session string) []agent.Task {
+	r.sub.mu.Lock()
+	defer r.sub.mu.Unlock()
+	return append([]agent.Task(nil), r.sub.running[session]...)
+}
+
+// cliTasks is the session's own background tasks, as its CLI last said.
+func (r *runner) cliTasks(session string) []agent.Task {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if t := r.turns[session]; t != nil {
+		return append([]agent.Task(nil), t.tasks...)
+	}
+	return nil
+}
+
+// showSubTask adds or removes a subagent's chip and republishes the
+// parent's tasks (the hub adds the subagents to the CLI's list).
+func (r *runner) showSubTask(parent string, k agent.Task, on bool) {
+	r.sub.mu.Lock()
+	if r.sub.running == nil {
+		r.sub.running = map[string][]agent.Task{}
+	}
+	l := r.sub.running[parent][:0:0]
+	for _, x := range r.sub.running[parent] {
+		if x.ID != k.ID {
+			l = append(l, x)
+		}
+	}
+	if on {
+		l = append(l, k)
+	}
+	if len(l) == 0 {
+		delete(r.sub.running, parent)
+	} else {
+		r.sub.running[parent] = l
+	}
+	r.sub.mu.Unlock()
+	r.hub.publish(Ev{Type: "tasks", Session: parent, Tasks: r.cliTasks(parent)})
+}
+
+// firstLine is a prompt's first line, cut to n runes: a chip's label
+// when the call gave no description.
+func firstLine(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	if r := []rune(s); len(r) > n {
+		s = string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// stopSubTask stops a subagent from its chip: its turn is interrupted,
+// and the call that asked for it answers that it was stopped.
+func (r *runner) stopSubTask(parent, task string) (bool, error) {
+	if !strings.HasPrefix(task, subTaskPrefix) {
+		return false, nil
+	}
+	for _, k := range r.subTasks(parent) {
+		if k.ID == task {
+			return true, r.interrupt(strings.TrimPrefix(task, subTaskPrefix))
+		}
+	}
+	return true, &httpError{status: 409, msg: "no such subagent (it may have ended)"}
 }
 
 // subLink is a subagent as kept on disk.
@@ -55,12 +133,16 @@ var subTools = map[string]struct{ name, other, title, desc string }{
 		"Hand a task to Codex, OpenAI's coding agent, as your subagent in this same folder. " +
 			"It sees nothing of this conversation: write the prompt as a complete brief (the goal, the files, what to return). " +
 			"It works on its own and returns its final answer when done. " +
-			"Use it for a second opinion from a different model, to review a change, or for work the user wants done by Codex."},
+			"Use it for a second opinion from a different model, to review a change, or for work the user wants done by Codex. " +
+			"Use this tool, not the codex command in a shell: the user sees this call as a Codex subagent in the chat and can stop it there, and a shell run stays hidden. " +
+			"Call it directly, never through a subagent of your own."},
 	"codex": {"claude", "claude", "Ask Claude",
 		"Hand a task to Claude Code, Anthropic's coding agent, as your subagent in this same folder. " +
 			"It sees nothing of this conversation: write the prompt as a complete brief (the goal, the files, what to return). " +
 			"It works on its own and returns its final answer when done. " +
-			"Use it for a second opinion from a different model, to review a change, or for work the user wants done by Claude."},
+			"Use it for a second opinion from a different model, to review a change, or for work the user wants done by Claude. " +
+			"Use this tool, not the claude command in a shell: the user sees this call as a Claude subagent in the chat and can stop it there, and a shell run stays hidden. " +
+			"Call it directly, never through a subagent of your own."},
 }
 
 // mcpToolName is the tool as the calling CLI names it.
@@ -127,6 +209,28 @@ func (r *runner) rekeyMCP(old, id string) {
 }
 
 // claudeMCP is --mcp-config for a Claude process with the tool at url.
+// writeMCPConfig writes Claude's MCP config to a file of its own, 0600.
+func writeMCPConfig(config string) (string, error) {
+	f, err := os.CreateTemp("", "dakort-mcp-*.json")
+	if err != nil {
+		return "", err
+	}
+	if _, err := f.WriteString(config); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), f.Close()
+}
+
+// dropMCPConfig removes a turn's MCP config file. Called with r.mu held.
+func dropMCPConfig(t *turn) {
+	if t.mcpFile != "" {
+		os.Remove(t.mcpFile)
+		t.mcpFile = ""
+	}
+}
+
 func claudeMCP(url string) string {
 	b, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"dakort": map[string]any{"type": "http", "url": url}}})
 	return string(b)
@@ -210,7 +314,7 @@ func (r *runner) subagentDone(e Ev) {
 // runSubagent starts the other agent on prompt for the calling session
 // and waits for its answer. A cancelled ctx (the caller was stopped)
 // stops it.
-func (r *runner) runSubagent(ctx context.Context, from *mcpLink, prompt, tool string) (answer, child string, err error) {
+func (r *runner) runSubagent(ctx context.Context, from *mcpLink, prompt, desc, tool string) (answer, child string, err error) {
 	other := subTools[from.provider].other
 	st := r.settingsOf(from.session)
 	reply, err := r.send("", sendRequest{
@@ -227,6 +331,12 @@ func (r *runner) runSubagent(ctx context.Context, from *mcpLink, prompt, tool st
 	if ch == nil {
 		return "", child, errors.New("the subagent's turn was not filed")
 	}
+	if desc = strings.TrimSpace(desc); desc == "" {
+		desc = firstLine(prompt, 80)
+	}
+	k := agent.Task{ID: subTaskPrefix + child, Type: "dakort_" + other, Description: desc, ToolUseID: tool, Started: time.Now().UTC().Format(time.RFC3339)}
+	r.showSubTask(from.session, k, true)
+	defer r.showSubTask(from.session, k, false)
 	select {
 	case e := <-ch:
 		switch {
@@ -297,6 +407,16 @@ func (s *Server) mcp(w http.ResponseWriter, req *http.Request) {
 		from = *link
 	}
 	s.runner.sub.mu.Unlock()
+	// A token works only while its session's CLI runs: one read off an
+	// old process list is no use once that turn has ended.
+	if link != nil {
+		s.runner.mu.Lock()
+		t := s.runner.turns[from.session]
+		s.runner.mu.Unlock()
+		if t == nil {
+			link = nil
+		}
+	}
 	if link == nil {
 		http.NotFound(w, req)
 		return
@@ -354,7 +474,8 @@ func (s *Server) mcp(w http.ResponseWriter, req *http.Request) {
 		var p struct {
 			Name      string `json:"name"`
 			Arguments struct {
-				Prompt string `json:"prompt"`
+				Prompt      string `json:"prompt"`
+				Description string `json:"description"`
 			} `json:"arguments"`
 			Meta json.RawMessage `json:"_meta"`
 		}
@@ -379,14 +500,14 @@ func (s *Server) mcp(w http.ResponseWriter, req *http.Request) {
 			call = meta.Call
 		}
 		log.Printf("session %s: asks %s (call %s)", from.session, tool.other, call)
-		s.callTool(w, req, m.ID, &from, p.Arguments.Prompt, call)
+		s.callTool(w, req, m.ID, &from, p.Arguments.Prompt, p.Arguments.Description, call)
 	default:
 		writeRPC(w, m.ID, nil, &rpcErr{-32601, "method not found"})
 	}
 }
 
 // callTool runs the subagent, keeping the response alive while it works.
-func (s *Server) callTool(w http.ResponseWriter, req *http.Request, id json.RawMessage, from *mcpLink, prompt, call string) {
+func (s *Server) callTool(w http.ResponseWriter, req *http.Request, id json.RawMessage, from *mcpLink, prompt, desc, call string) {
 	fl, _ := w.(http.Flusher)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -400,7 +521,7 @@ func (s *Server) callTool(w http.ResponseWriter, req *http.Request, id json.RawM
 	}
 	done := make(chan out, 1)
 	go func() {
-		a, c, err := s.runner.runSubagent(req.Context(), from, prompt, call)
+		a, c, err := s.runner.runSubagent(req.Context(), from, prompt, desc, call)
 		done <- out{a, c, err}
 	}()
 	tick := time.NewTicker(keepAlive)

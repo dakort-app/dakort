@@ -819,6 +819,54 @@ textarea {
   font-size: var(--t-body);
   line-height: 1.45;
 }
+.home-agents {
+  width: 100%;
+  margin: 0 0 var(--sp-5);
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+.home-agent + .home-agent {
+  /* A line that takes no height, so the rows stay one height. */
+  box-shadow: inset 0 1px var(--line);
+}
+.home-agent-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: calc(var(--sp-7) + var(--sp-2));
+  padding: 0 var(--sp-3);
+}
+.home-agent-ok {
+  color: var(--text-2);
+}
+.home-agent-ok::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--sp-2);
+  border-radius: 50%;
+  background: var(--primary);
+}
+.home-agent-ok.off::before {
+  background: var(--faint);
+}
+.home-agent-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  padding: 0 var(--sp-3) var(--sp-3);
+  color: var(--text-2);
+  font-size: var(--t-sm);
+}
+.home-agent .signin {
+  margin: 0 var(--sp-3) var(--sp-3);
+}
 .home-recent {
   width: 100%;
   margin-bottom: var(--sp-5);
@@ -1078,7 +1126,7 @@ textarea {
 }
 /* The activity bar (ActivityBar.tsx), as Obsidian's ribbon: a narrow
    column at the window's left edge on the frame's colour, a hairline after
-   it. The mark on the tab bar's line, then one 32 px square per button
+   it. One 32 px square per button, the first on the tab bar's line
    (a quiet hover square, 4 px apart), 18 px icons, muted until hovered
    or shown. */
 .activity-bar {
@@ -1092,22 +1140,12 @@ textarea {
   flex-direction: column;
   align-items: center;
   gap: var(--sp-1);
+  /* The first button centred on the tab bar's sidebar toggle (its row
+     has a hairline under the bar, so its middle sits 1 px lower). */
+  padding-top: calc((var(--bar) - var(--ab-btn)) / 2 + 1px);
   padding-bottom: var(--sp-2);
   background: var(--frame);
   border-right: 1px solid var(--line);
-}
-.activity-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* Centred on the tab bar's line. */
-  height: var(--bar);
-  margin-bottom: var(--sp-1);
-  user-select: none;
-}
-.activity-mark .brand-mark {
-  width: var(--ab-icon);
-  height: var(--ab-icon);
 }
 .activity-item {
   position: relative;
@@ -6112,10 +6150,18 @@ button[data-tip] {
 .crumb-end {
   flex: 1;
   align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   min-width: var(--sp-6);
+  padding-right: var(--sp-2);
   border: 0;
   background: none;
+  color: var(--faint);
   cursor: text;
+}
+.crumb-end:hover {
+  color: var(--muted);
 }
 @media (pointer: coarse) {
   .crumbs,

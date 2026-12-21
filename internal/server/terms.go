@@ -287,6 +287,22 @@ func (s *Server) termClose(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, struct{}{})
 }
 
+// busy is a terminal running something: a restart waits for it.
+func (ts *terms) busy() bool {
+	ts.mu.Lock()
+	all := make([]*termSess, 0, len(ts.m))
+	for _, t := range ts.m {
+		all = append(all, t)
+	}
+	ts.mu.Unlock()
+	for _, t := range all {
+		if t.pty.Busy() {
+			return true
+		}
+	}
+	return false
+}
+
 // closeAll ends every shell, when the server stops.
 func (ts *terms) closeAll() {
 	ts.mu.Lock()

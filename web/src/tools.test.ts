@@ -60,6 +60,11 @@ describe('runs of tool calls', () => {
       'text@9',
     ])
   })
+  it('never folds a call to the other agent into a run', () => {
+    const ask = tool(use('mcp__dakort__codex', { prompt: 'p' }), ok('x'))
+    const parts = [t('1'), t('2'), t('3'), ask, t('4'), t('5'), t('6'), t('7')]
+    expect(segments(parts).map((s) => (s.kind === 'tools' ? `run${s.parts.length}@${s.at}` : s.part.kind + '@' + s.at))).toEqual(['run3@0', 'tool@3', 'run4@4'])
+  })
   it('sums the steps, the files changed, the lines and the failures', () => {
     const parts = [
       tool(use('Edit', { file_path: 'a', old_string: 'x', new_string: 'y' }), ok('')),

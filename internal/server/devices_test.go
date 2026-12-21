@@ -207,7 +207,7 @@ func TestPairing(t *testing.T) {
 	}
 	c0 := got.Link[len(prefix):]
 	code, page, c := open(c0)
-	if code != 200 || c == nil || c.Value != token || !strings.Contains(page, "location.replace") {
+	if code != 200 || c == nil || !isLogin(c.Value) || !strings.Contains(page, "location.replace") {
 		t.Fatalf("the code, opened once: %d cookie=%v", code, c)
 	}
 	if code, page, c := open(c0); code != 401 || c != nil || !strings.Contains(page, "used already") {

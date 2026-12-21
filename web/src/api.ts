@@ -89,6 +89,9 @@ export const api = {
   // from, and the password those devices use (chosen on the computer only).
   devices: () => getJSON<DevicesState>('/api/devices'),
   setPassword: (password: string) => postJSON('/api/password', { password }),
+  endOtherLogins: () => postJSON('/api/logins/end-others', {}),
+  // Whether each CLI is installed and signed in (server/cliauth.go).
+  cliAuth: (fresh = false) => getJSON<CliAuth[]>('/api/clis/auth' + (fresh ? '?fresh=1' : '')),
   // A one-time link at one of this computer's addresses, with its QR code
   // (SVG): opened once within 10 minutes it logs that device in.
   pair: (url: string) => postJSON<Pairing>('/api/devices/pair', { url }),
@@ -133,3 +136,5 @@ export type SignInState = {
 }
 
 export const assetURL = (name: string) => `/api/assets/${name}`
+
+export type CliAuth = { name: 'claude' | 'codex'; found: boolean; signedIn?: boolean }

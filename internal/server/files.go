@@ -133,6 +133,37 @@ func relPath(p string) (string, error) {
 	return filepath.Clean(p), nil
 }
 
+// realSegs is p's path inside root once its symlinks are followed, as
+// segments, for the name checks: a link named notes.txt that points at
+// .git/config or .env passes them by its own name. nil when p does not
+// exist yet or leads outside root (os.Root refuses that one anyway).
+func realSegs(root, p string) []string {
+	rr, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil
+	}
+	full, err := filepath.EvalSymlinks(filepath.Join(root, p))
+	if err != nil {
+		return nil
+	}
+	rel, err := filepath.Rel(rr, full)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil
+	}
+	return strings.FieldsFunc(rel, func(r rune) bool { return r == '/' || r == '\\' })
+}
+
+// holdsSecret is p, followed through its symlinks, inside a credentials
+// file or folder.
+func holdsSecret(root, p string) bool {
+	for _, seg := range realSegs(root, p) {
+		if secretNames[strings.ToLower(seg)] {
+			return true
+		}
+	}
+	return false
+}
+
 // open resolves root and path from the request and opens the file through
 // os.Root, which refuses anything that leads outside the root (`..`,
 // symlinks and junctions pointing out, device names).
@@ -145,6 +176,9 @@ func (s *Server) open(r *http.Request) (*os.File, string, error) {
 	p, err := relPath(q.Get("path"))
 	if err != nil {
 		return nil, "", err
+	}
+	if holdsSecret(root, p) {
+		return nil, "", forbidden("that file holds credentials")
 	}
 	rt, err := os.OpenRoot(root)
 	if err != nil {

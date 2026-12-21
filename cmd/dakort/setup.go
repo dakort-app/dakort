@@ -179,6 +179,9 @@ func setup(o setupOpts) (err error) {
 
 	base := fmt.Sprintf("http://127.0.0.1:%d", o.port)
 	up := answering(base)
+	if up && !isDakort(base, token) {
+		return fmt.Errorf("something other than Dakort is listening on %s; stop it, or choose another port with -port", base)
+	}
 	if svc.installed() && svc.running() && svc.unchanged() && up && !o.force {
 		// Hot path: the server restarts itself once idle and the new
 		// build is swapped in on the way. Only with the service manager
@@ -204,7 +207,11 @@ func setup(o setupOpts) (err error) {
 
 	// Cold path: stop, swap, register, start. Not over running turns.
 	if up && !o.force {
-		if n := runningTurns(base, token); n > 0 {
+		n, err := runningTurns(base, token)
+		if err != nil {
+			return fmt.Errorf("the service must be stopped to install this, and it could not say whether turns are running (%v); run again, or -force", err)
+		}
+		if n > 0 {
 			return fmt.Errorf("the service must be stopped to install this, and %d turn(s) are running; run again when they finish (or -force)", n)
 		}
 	}
@@ -322,22 +329,26 @@ func withToken(req *http.Request, token string) {
 	req.AddCookie(&http.Cookie{Name: "made_token", Value: token})
 }
 
-// runningTurns asks the server how many turns are running; 0 when it
-// cannot be asked.
-func runningTurns(base, token string) int {
-	c := &http.Client{Timeout: 5 * time.Second}
+// runningTurns asks the server how many turns are running. Not knowing
+// is an error, not none: the cold path stops the server, and a timeout
+// read as "nothing runs" stopped running work.
+func runningTurns(base, token string) (int, error) {
+	c := &http.Client{Timeout: 15 * time.Second}
 	req, _ := http.NewRequest("GET", base+"/api/sessions", nil)
 	withToken(req, token)
 	resp, err := c.Do(req)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("the server answered %s", resp.Status)
+	}
 	var sessions []struct {
 		Running bool `json:"running"`
 	}
 	if err := decodeJSON(resp.Body, &sessions); err != nil {
-		return 0
+		return 0, err
 	}
 	n := 0
 	for _, s := range sessions {
@@ -345,7 +356,7 @@ func runningTurns(base, token string) int {
 			n++
 		}
 	}
-	return n
+	return n, nil
 }
 
 // askRestart asks the server to restart once idle and returns how many

@@ -172,11 +172,14 @@ export type Segment = { kind: 'part'; part: Part; at: number } | { kind: 'tools'
 
 // segments folds each run of three or more tool calls in a reply (with the
 // thinking between them) into one; text and lone calls stay as they are.
+// A call to the other agent (Ask Codex, Ask Claude) is never folded: it
+// holds a whole session, and folded into "ran 3 commands" nobody found it.
+const alone = (p: Part) => p.kind === 'tool' && !!subagentOf(p.use.name)
 export function segments(parts: Part[]): Segment[] {
   const out: Segment[] = []
   let i = 0
   while (i < parts.length) {
-    if (parts[i].kind !== 'tool') {
+    if (parts[i].kind !== 'tool' || alone(parts[i])) {
       out.push({ kind: 'part', part: parts[i], at: i })
       i++
       continue
@@ -184,7 +187,7 @@ export function segments(parts: Part[]): Segment[] {
     // From this call to the last call before the next text or media.
     let end = i
     let tools = 0
-    for (let j = i; j < parts.length && (parts[j].kind === 'tool' || parts[j].kind === 'thinking'); j++) {
+    for (let j = i; j < parts.length && !alone(parts[j]) && (parts[j].kind === 'tool' || parts[j].kind === 'thinking'); j++) {
       if (parts[j].kind === 'tool') {
         end = j
         tools++
@@ -256,8 +259,6 @@ const kinds: [RegExp, string, string, string][] = [
   [/^(Grep|Glob|WebSearch)$/, 'ran', 'search', 'searches'],
   [/^WebFetch$/, 'fetched', 'page', 'pages'],
   [/^(Task|Agent)$/, 'ran', 'agent', 'agents'],
-  [/^mcp__dakort__codex$/, 'asked', 'Codex', 'Codex'],
-  [/^mcp__dakort__claude$/, 'asked', 'Claude', 'Claude'],
 ]
 
 // summary is a run's line: what its calls did in words ("Read 3 files ·

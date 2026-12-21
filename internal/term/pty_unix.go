@@ -5,6 +5,7 @@ package term
 import (
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 	"syscall"
 
@@ -60,4 +61,13 @@ func (t *unixPTY) Close() error {
 		t.f.Close()
 	})
 	return nil
+}
+
+func (t *unixPTY) Busy() bool {
+	p := t.cmd.Process
+	if p == nil {
+		return false
+	}
+	// pgrep exits 0 when the shell has a child.
+	return exec.Command("pgrep", "-P", strconv.Itoa(p.Pid)).Run() == nil
 }

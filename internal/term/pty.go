@@ -20,6 +20,10 @@ type PTY interface {
 	Close() error
 	// Wait returns once the shell has exited.
 	Wait() error
+	// Busy is the shell running something (a build, a server): it has a
+	// process of its own beyond the shell. A restart for an update waits
+	// for it, as closing the PTY would end it.
+	Busy() bool
 }
 
 // Start runs the shell in dir at the given size, with the environment of

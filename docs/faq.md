@@ -13,6 +13,19 @@ disk, Claude Code and Codex, grouped by project, with the project's files
 beside them, and the same page opens on a phone. 
 
 
+## Does Dakort skip Claude's permission checks?
+
+No, unless you pick Bypass. Every Claude turn starts with
+`--allow-dangerously-skip-permissions`, which only makes Bypass one of
+the modes you can switch to. The turn runs in the mode the session
+shows: Manual, Edits, Plan, Auto or Bypass. In Manual, each request
+comes up as an Allow or Deny card.
+
+Each Claude session also gets one tool allowed without asking: Ask
+Codex, from Dakort's own MCP server on this computer (Codex sessions get
+Ask Claude). The agent it starts runs in the same permission mode as the
+session that asked, and its requests come up in that session.
+
 ## Does it change my Claude Code or Codex setup?
 
 No. It reads the session files the CLIs keep and runs the CLIs for each
@@ -48,8 +61,9 @@ missing in those sessions.
 
 ## The page asks me to log in. Why?
 
-The browser lost its cookie (a cleared history, a new browser). On the
-computer, run `dakort setup` again; it opens the page logged in. On
+The browser lost its cookie (a cleared history, a new browser), or
+someone pressed Log out other devices. On the computer, run `dakort
+open`; it opens the page logged in. On
 another device, scan a fresh code from Other devices on the computer, or
 log in with the password if you set one.
 
@@ -58,6 +72,7 @@ log in with the password if you set one.
 Open Other devices on any device that is logged in, then Change
 password. The old one is not asked for. Devices already logged in stay
 logged in, and you can always log a device in with the QR code instead.
+Log out other devices there ends every login but the one you are using.
 
 ## How do I uninstall it?
 

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -73,5 +75,29 @@ func TestFilesSave(t *testing.T) {
 	}
 	if code, _ := save("a.txt", "y", ""); code != 400 {
 		t.Errorf("no base: %d", code)
+	}
+}
+
+// A symlink inside the project with a plain name that leads into .git or
+// to a credentials file is refused like the file it leads to.
+func TestFilesSymlinkToProtected(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	base, root, _ := fileFixture(t)
+	os.MkdirAll(filepath.Join(root, ".git"), 0o755)
+	os.WriteFile(filepath.Join(root, ".git", "config"), []byte("[core]\n"), 0o644)
+	os.WriteFile(filepath.Join(root, ".credentials.json"), []byte(`{"key":"madetest"}`), 0o644)
+	// Relative, as os.Root follows those (an absolute one it refuses).
+	if err := os.Symlink(filepath.Join(".git", "config"), filepath.Join(root, "notes.txt")); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink(".credentials.json", filepath.Join(root, "plain.txt"))
+	code, _ := post(t, fileURL(base, "save", root, "notes.txt"), map[string]string{"text": "x", "base": "*"})
+	if b, _ := os.ReadFile(filepath.Join(root, ".git", "config")); code != 403 || string(b) != "[core]\n" {
+		t.Errorf("save through a link into .git: %d, config now %q", code, b)
+	}
+	if resp, body := fetch(t, fileURL(base, "raw", root, "plain.txt"), token); resp.StatusCode != 403 || strings.Contains(string(body), "madetest") {
+		t.Errorf("read through a link to a credentials file: %d %s", resp.StatusCode, body)
 	}
 }

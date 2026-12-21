@@ -109,6 +109,7 @@ type Config struct {
 	Seen       string          // how far each session has been read (seen.go); in memory only when empty
 	Tabs       string          // each folder's open tabs (tabs.go); in memory only when empty
 	Password   string          // the password hash's file; no password login when empty
+	Logins     string          // each browser's login, hashed (logins.go); memory only when empty
 	Trash      string          // where deleted sessions go; deleting is off when empty
 	Settings   string          // per-session model, effort, mode, Ultracode; memory only when empty
 	PingEvery  time.Duration   // pingEvery when zero
@@ -125,22 +126,24 @@ type Config struct {
 }
 
 type Server struct {
-	later  laterNames // renames waiting for a turn to end (renamelater.go)
-	ui     *uiServer
-	token  string
-	idx    *index.Index
-	assets transcript.Dir
-	hub    *hub
-	runner *runner
-	store  *folderStore
-	moves  *moveStore
-	moveMu sync.Mutex // one folder rename at a time
-	seen   *seenStore
-	tabs   *tabStore
-	pw     *passwords
-	pairs  pairCodes // one-time QR logins (pair.go)
-	trash  string
-	ping   time.Duration
+	later     laterNames // renames waiting for a turn to end (renamelater.go)
+	ui        *uiServer
+	token     string
+	idx       *index.Index
+	assets    transcript.Dir
+	hub       *hub
+	runner    *runner
+	store     *folderStore
+	moves     *moveStore
+	moveMu    sync.Mutex // one folder rename at a time
+	seen      *seenStore
+	tabs      *tabStore
+	pw        *passwords
+	logins    *logins
+	authCache cliAuthCache // GET /api/clis/auth (cliauth.go)
+	pairs     pairCodes    // one-time QR logins (pair.go)
+	trash     string
+	ping      time.Duration
 
 	refreshMu   sync.Mutex
 	lastRefresh time.Time
@@ -177,7 +180,7 @@ func New(c Config) *Server {
 	}
 	s := &Server{token: c.Token,
 		idx: c.Index, assets: c.Assets, hub: newHub(), stop: make(chan struct{}),
-		store: loadFolders(c.Folders), moves: loadMoves(c.Moves), seen: loadSeen(c.Seen), tabs: loadTabs(c.Tabs), ping: c.PingEvery, pw: &passwords{file: c.Password}, trash: c.Trash, restart: c.Restart}
+		store: loadFolders(c.Folders), moves: loadMoves(c.Moves), seen: loadSeen(c.Seen), tabs: loadTabs(c.Tabs), ping: c.PingEvery, pw: &passwords{file: c.Password}, logins: loadLogins(c.Logins), trash: c.Trash, restart: c.Restart}
 	s.hub.build = c.Version
 	s.ui = &uiServer{}
 	if c.UIDir == "" {
@@ -226,6 +229,7 @@ func New(c Config) *Server {
 	s.runner.loadSubagents(c.Subagents)
 	s.hub.onDone = s.runner.subagentDone
 	s.hub.parentOf = s.runner.parentOf
+	s.hub.extraTasks = s.runner.subTasks
 	s.done.Add(1)
 	go s.poll()
 	if c.Compact.On {
@@ -267,6 +271,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/devices/pair", s.pairStart)
 	mux.HandleFunc("GET /pair", s.pair)
 	mux.HandleFunc("POST /api/password", s.passwordChange)
+	mux.HandleFunc("POST /api/logins/end-others", s.logOutOthers)
+	mux.HandleFunc("GET /api/hello", s.hello)
+	mux.HandleFunc("GET /api/clis/auth", s.cliAuth)
 	mux.HandleFunc("GET /api/sessions", s.sessions)
 	mux.HandleFunc("GET /api/folders", s.folders)
 	mux.HandleFunc("POST /api/folders/open", s.openFolder)
@@ -556,6 +563,13 @@ func (s *Server) rows(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		s.refresh(true) // a session started since the last poll
 		if sess, ok = s.idx.Get(r.PathValue("id")); !ok {
+			if s.runner.busy(r.PathValue("id")) {
+				// A new session whose CLI has not written its file yet:
+				// no rows so far, not "no such session" (a 404 in the
+				// console of every first message).
+				writeJSON(w, rowsPage{Rows: []transcript.Row{}, AtStart: true})
+				return
+			}
 			http.Error(w, "no such session", http.StatusNotFound)
 			return
 		}

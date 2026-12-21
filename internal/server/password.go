@@ -9,6 +9,7 @@ import (
 	"errors"
 	"html"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -145,10 +146,20 @@ func direct(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// setCookie logs this browser in with a login of its own (logins.go).
 func (s *Server) setCookie(w http.ResponseWriter) {
+	v, err := s.logins.add()
+	if err != nil {
+		log.Printf("logins: %v; this browser gets the token", err)
+		v = s.token
+	}
+	s.writeCookie(w, v)
+}
+
+func (s *Server) writeCookie(w http.ResponseWriter, v string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
-		Value:    s.token,
+		Value:    v,
 		Path:     "/",
 		MaxAge:   400 * 24 * 3600, // the longest browsers keep a cookie
 		HttpOnly: true,
@@ -179,9 +190,16 @@ func (s *Server) passwordSetup(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	// The first password needs the token (the login dakort setup and
+	// dakort open give): on a computer shared with other accounts, any of
+	// them could reach 127.0.0.1 and choose it first.
+	c, err := r.Cookie(cookieName)
+	loggedIn := err == nil && (s.logins.valid(c.Value) || s.validToken(c.Value))
 	switch {
 	case s.pw.isSet():
 		s.reply(w, http.StatusOK)(nil, &httpError{status: 409, msg: "a password is already set"})
+	case !loggedIn:
+		s.reply(w, http.StatusOK)(nil, &httpError{status: 403, msg: "on this computer, run dakort open to log in, then choose a password in Settings, Other devices"})
 	case !direct(r):
 		s.reply(w, http.StatusOK)(nil, &httpError{status: 403, msg: "the password is chosen on the computer itself, at http://127.0.0.1"})
 	case len([]rune(req.Password)) < minPassword:
@@ -198,17 +216,28 @@ func (s *Server) passwordSetup(w http.ResponseWriter, r *http.Request) {
 
 // loginPage is a small page of its own: the app's bundle is behind the login.
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	s.loginPageSaying(w, r, "")
+}
+
+// loginPageSaying is the login page with why it shows (a link that did
+// not work), when there is one.
+func (s *Server) loginPageSaying(w http.ResponseWriter, r *http.Request, why string) {
 	mode, note := "login", ""
 	if !s.pw.isSet() {
+		// No password yet: the way in is the token, which only this
+		// computer's own account can read (passwordSetup says why).
 		if direct(r) {
-			mode = "setup"
+			mode, note = "none", "Dakort is running. To log in on this computer, run  dakort open  in a terminal."
 		} else {
 			mode, note = "none", "On the computer, open Other devices in Dakort's settings and scan its code with this device."
 		}
 	}
+	if why != "" {
+		note = strings.TrimSpace(why + " " + note)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if r.Method == http.MethodGet && r.URL.Path != "/login" {
+	if r.Method == http.MethodGet && r.URL.Path != "/login" || why != "" {
 		w.WriteHeader(http.StatusUnauthorized)
 	}
 	page := strings.NewReplacer("{{mode}}", mode, "{{note}}", html.EscapeString(note)).Replace(loginHTML)
@@ -245,8 +274,8 @@ const loginHTML = `<!doctype html>
 </script>
 <style>
 * { -webkit-tap-highlight-color: transparent; } button:active { background-image: linear-gradient(rgba(0,0,0,.2), rgba(0,0,0,.2)); } :root[data-theme=dark] button:active { background-image: linear-gradient(rgba(255,255,255,.28), rgba(255,255,255,.28)); }
-  :root { --frame: #f3f1ed; --panel: #fdfcfa; --line: #e2ded7; --line-strong: #8a857c; --text: #201e1b; --text-2: #4f4b45; --faint: #67625a; --accent: #2459b8; --on-accent: #ffffff; --err: #b3302a; --shadow: 0 1px 2px rgba(32,30,27,.05), 0 6px 20px -6px rgba(32,30,27,.14); color-scheme: light; }
-  :root[data-theme=dark] { --frame: #141311; --panel: #1c1b19; --line: #383532; --line-strong: #7a756d; --text: #e6e3de; --text-2: #b9b4ab; --faint: #9a958c; --accent: #86b0f5; --on-accent: #0d1a33; --err: #f2766a; --shadow: 0 0 0 1px rgba(255,255,255,.05), 0 8px 24px -8px rgba(0,0,0,.6); color-scheme: dark; }
+  :root { --frame: #f3f1ed; --panel: #fdfcfa; --line: #e2ded7; --line-strong: #8a857c; --text: #201e1b; --text-2: #4f4b45; --faint: #67625a; --accent: #4d7c0f; --on-accent: #ffffff; --err: #b3302a; --shadow: 0 1px 2px rgba(32,30,27,.05), 0 6px 20px -6px rgba(32,30,27,.14); color-scheme: light; }
+  :root[data-theme=dark] { --frame: #141311; --panel: #1c1b19; --line: #383532; --line-strong: #7a756d; --text: #e6e3de; --text-2: #b9b4ab; --faint: #9a958c; --accent: #c7f24f; --on-accent: #14170e; --err: #f2766a; --shadow: 0 0 0 1px rgba(255,255,255,.05), 0 8px 24px -8px rgba(0,0,0,.6); color-scheme: dark; }
   body { font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; margin: 0; display: grid; place-items: center; min-height: 100dvh; padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom); box-sizing: border-box; background: var(--frame); color: var(--text); }
   /* A phone: the card in the top part, so the keyboard leaves the fields and the button in sight. */
   /* Sizes in rem, so the browser's text size scales them; the body 16 px on a phone and 13 with a mouse, as in the app's UI text. */

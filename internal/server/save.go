@@ -93,11 +93,16 @@ func (s *Server) saveFile(w http.ResponseWriter, r *http.Request) {
 		fail(nil, err)
 		return
 	}
-	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+	// By its name, and where its symlinks lead (a link into .git).
+	for _, seg := range append(strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }), realSegs(root, p)...) {
 		if strings.EqualFold(seg, ".git") {
 			fail(nil, forbidden("files inside .git are not edited here"))
 			return
 		}
+	}
+	if holdsSecret(root, p) {
+		fail(nil, forbidden("that file holds credentials"))
+		return
 	}
 	rt, err := os.OpenRoot(root)
 	if err != nil {

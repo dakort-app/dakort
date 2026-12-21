@@ -67,7 +67,7 @@ const rememberProvider = (p: string) => {
 // clear the session's choice on the server instead of choosing manual.
 const realMode = (m?: string) => (m === 'default' ? 'manual' : m || '')
 // The chip's name on a phone, where the toolbar has one row for all.
-const shortMode: Record<string, string> = { manual: 'Ask', acceptEdits: 'Edits', plan: 'Plan', auto: 'Auto', bypassPermissions: 'Bypass', dontAsk: "Don't ask" }
+const shortMode: Record<string, string> = { manual: 'Manual', acceptEdits: 'Edits', plan: 'Plan', auto: 'Auto', bypassPermissions: 'Bypass', dontAsk: "Don't ask" }
 
 const draftKey = (key: string) => 'dakort.draft:' + key
 // A draft's images, kept while the page lives: the composer goes with its
@@ -957,7 +957,11 @@ function Tasks({ session, who, model, onError }: { session: string; who: string;
 // What kind of task the CLI's type names: local_bash, local_agent,
 // remote_agent, monitor (the CLI's source names these).
 const taskKind = (k: Task): 'agent' | 'command' | 'monitor' | 'task' =>
-  /agent/.test(k.type) ? 'agent' : /bash|shell|command/.test(k.type) ? 'command' : /monitor/.test(k.type) ? 'monitor' : 'task'
+  /agent/.test(k.type) || subOf(k) ? 'agent' : /bash|shell|command/.test(k.type) ? 'command' : /monitor/.test(k.type) ? 'monitor' : 'task'
+
+// The other agent a task runs as Dakort's subagent (server/subagent.go:
+// type dakort_codex or dakort_claude), else ''.
+const subOf = (k: Task): 'codex' | 'claude' | '' => (k.type === 'dakort_codex' ? 'codex' : k.type === 'dakort_claude' ? 'claude' : '')
 
 // A span of time as the card says it: 45s, 4m 12s, 1h 3m.
 function span(ms: number): string {
@@ -979,7 +983,7 @@ function TaskChip({ task: k, who, model }: { task: Task; who: string; model: str
     <HoverCard open={open} onOpenChange={setOpen} openDelay={250} closeDelay={100}>
       <HoverCardTrigger asChild>
         <button type="button" className="task-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {kind === 'agent' ? <AgentIcon provider={who === 'Codex' ? 'codex' : 'claude'} /> : <Icon name={kind === 'monitor' ? 'eye' : 'square-terminal'} sm className="task-kind" />}
+          {kind === 'agent' ? <AgentIcon provider={subOf(k) || (who === 'Codex' ? 'codex' : 'claude')} /> : <Icon name={kind === 'monitor' ? 'eye' : 'square-terminal'} sm className="task-kind" />}
           <span className="ellipsis">{k.description || k.type}</span>
         </button>
       </HoverCardTrigger>
@@ -997,11 +1001,12 @@ function TaskCard({ task: k, kind, who, model }: { task: Task; kind: ReturnType<
     return () => clearInterval(t)
   }, [])
   const started = k.started ? Date.parse(k.started) : 0
-  const title = kind === 'task' ? 'Background task' : `Background ${kind}`
+  const sub = subOf(k)
+  const title = sub ? `${sub === 'codex' ? 'Codex' : 'Claude'} subagent` : kind === 'task' ? 'Background task' : `Background ${kind}`
   // The model an agent runs on: the one its call asked for, else the
   // session's for a general agent (an agent type of its own may set
   // another, which the CLI does not say, so nothing is claimed then).
-  const runsOn = kind !== 'agent' ? '' : k.model ? modelLabel(aliasOf(k.model)) : !k.subagent || k.subagent === 'general-purpose' ? `${modelLabel(model || 'default')} (the session’s)` : ''
+  const runsOn = kind !== 'agent' || sub ? '' : k.model ? modelLabel(aliasOf(k.model)) : !k.subagent || k.subagent === 'general-purpose' ? `${modelLabel(model || 'default')} (the session’s)` : ''
   // A command's line stays out: it says little to a reader and crowded
   // the card. The time it has run sits by the kind, its start in the tip.
   const rows: [string, React.ReactNode][] = []

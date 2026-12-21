@@ -199,6 +199,31 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
+// spelling is the folder as its sessions name it, so the page opens that
+// one and not a second, empty view of the same folder: the list's
+// spelling (Browse said C:\ where the sessions said c:\), else the path
+// with its symlinks resolved, as the CLIs record it (/tmp/x opened, the
+// sessions filed under /private/tmp/x on a Mac, and the view of /tmp/x
+// showed none of them).
+func (s *Server) spelling(path string) string {
+	s.refresh(false) // the index read at least once, or nothing is known
+	known := folderPaths(s.idx.List())
+	if p := known[folderKey(path)]; p != "" {
+		return p
+	}
+	if runtime.GOOS == "windows" {
+		return path
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return path
+	}
+	if p := known[folderKey(real)]; p != "" {
+		return p
+	}
+	return real
+}
+
 // openFolder and closeFolder take {path}. Opening needs the folder to
 // exist; closing does not, so a deleted folder can be cleared away.
 func (s *Server) openFolder(w http.ResponseWriter, r *http.Request) {
@@ -216,6 +241,7 @@ func (s *Server) setFolder(w http.ResponseWriter, r *http.Request, open bool) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	req.Path = expandHome(strings.TrimSpace(req.Path))
 	if !filepath.IsAbs(req.Path) {
 		s.reply(w, http.StatusOK)(nil, &httpError{status: 400, msg: "path must be absolute"})
 		return
@@ -228,18 +254,13 @@ func (s *Server) setFolder(w http.ResponseWriter, r *http.Request, open bool) {
 			return
 		}
 		closed = time.Time{}
+		path = s.spelling(path)
 	}
 	if err := s.store.set(path, closed); err != nil {
 		s.reply(w, http.StatusOK)(nil, err)
 		return
 	}
 	s.hub.publish(Ev{Type: "folders"})
-	// The answer names the folder as the list does (its sessions' spelling),
-	// so the page opens that one: Browse said C:\ where the sessions said
-	// c:\, and the page opened a second, empty view of the same folder.
-	if p := folderPaths(s.idx.List())[folderKey(path)]; p != "" {
-		path = p
-	}
 	s.reply(w, http.StatusOK)(struct {
 		Path string `json:"path"`
 	}{path}, nil)

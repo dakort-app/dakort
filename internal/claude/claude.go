@@ -48,7 +48,7 @@ type Options struct {
 	// them by default (see NOTES).
 	Chrome bool
 
-	// MCPConfig adds MCP servers for this process (--mcp-config, a JSON
+	// MCPConfig adds MCP servers for this process (--mcp-config: a file or a JSON
 	// object), on top of the user's own. AllowedTools run without asking.
 	MCPConfig    string
 	AllowedTools []string

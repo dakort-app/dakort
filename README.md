@@ -76,6 +76,18 @@ agent finishes. One look at your tabs tells you what needs you.
   <img src="docs/demo-tabs.gif" width="860" alt="Three projects open in browser tabs: a prompt in the site project, a switch to another tab, then the site tab's icon turns green when Claude finishes">
 </p>
 
+### Claude and Codex help each other
+
+A Claude session can hand a task to Codex, and a Codex session can hand
+one to Claude, in the same conversation. Ask for a second opinion or a
+review from the other model. The call shows the other agent's whole
+session as it works. Its permission prompts come up where you already
+are. No second session clutters your list.
+
+<p align="center">
+  <img src="docs/demo-subagent.gif" width="860" alt="Claude is asked to have Codex review wordfreq.py; an Ask Codex row and a chip appear, the row opens on Codex's own session as it reads the file, then Claude applies the fixes Codex found">
+</p>
+
 ### Your terminal sessions show up live
 
 Dakort reads the session files that Claude Code and Codex already write.
@@ -168,8 +180,11 @@ and we will fix it.
   streams the result to the page.
 - It listens only on this computer and your Tailscale addresses. It has no
   telemetry and no account. It checks GitHub for a new release every six
-  hours. When you run setup or press Update, it downloads the Claude and
-  Codex installers from Anthropic and OpenAI. It makes no other requests.
+  hours. Once a day it runs `claude update` and `codex update`, which ask
+  Anthropic and OpenAI for new versions (`-auto-update=false` turns both
+  off). When you run setup or press Update, it downloads the Claude and
+  Codex installers from Anthropic and OpenAI. It makes no other requests
+  of its own.
 
 The agents run on your computer. Keep it on while you work from your
 phone. On a phone Dakort is a web page, so it can't send push

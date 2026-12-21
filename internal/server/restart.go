@@ -21,7 +21,7 @@ import (
 // idleCheck is how often a pending restart looks for a moment with no turn.
 const idleCheck = 500 * time.Millisecond
 
-// A restart also waits for background tasks (a download, a build, a
+// A restart also waits for a command running in a terminal panel, and for background tasks (a download, a build, a
 // monitor), however long: a late update costs nothing, a task cut off
 // costs its work. It used to stop them after 15 minutes counted from the
 // ask, which twice killed a ship started a few minutes after the one that
@@ -45,6 +45,11 @@ func (s *Server) restartWhenIdle(w http.ResponseWriter, r *http.Request) {
 				case <-s.stop:
 					return
 				case <-tick.C:
+					// A command running in a terminal (a build, a dev
+					// server) would end with its shell: wait for it too.
+					if s.terms.busy() {
+						continue
+					}
 					if s.runner.stopIfIdle() {
 						log.Printf("no turn running; restarting")
 						go s.restart()

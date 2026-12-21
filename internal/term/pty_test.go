@@ -2,6 +2,8 @@ package term
 
 import (
 	"bytes"
+	"io"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -116,4 +118,31 @@ func TestShellExit(t *testing.T) {
 func lastPart(p string) string {
 	p = strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")
 	return p[strings.LastIndex(p, "/")+1:]
+}
+
+// Busy is false at the prompt and true while a command runs.
+func TestShellBusy(t *testing.T) {
+	p, err := Start(Shell(), t.TempDir(), nil, 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	go io.Copy(io.Discard, p)
+	time.Sleep(time.Second) // the shell's start-up files
+	if p.Busy() {
+		t.Fatal("busy at the prompt")
+	}
+	cmd := "sleep 5\n"
+	if runtime.GOOS == "windows" {
+		cmd = "Start-Sleep 5\r"
+	}
+	p.Write([]byte(cmd))
+	busy := false
+	for i := 0; i < 30 && !busy; i++ {
+		time.Sleep(100 * time.Millisecond)
+		busy = p.Busy()
+	}
+	if !busy {
+		t.Error("not busy while a command runs")
+	}
 }

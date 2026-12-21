@@ -50,15 +50,19 @@ test('home opens a folder; the folder list opens another', async ({ page }, info
   // Filtering keeps the sheet's height: sized by its list, it shrank to the
   // bottom of a phone, under the keyboard.
   // On a phone the sheet takes its tall size once the filter is tapped.
-  await page.getByPlaceholder('Filter recent projects').focus()
+  await page.getByPlaceholder('Filter, or paste a folder path').focus()
   await page.waitForTimeout(300)
   const tall = (await page.locator('.sheet').boundingBox())!.height
-  await page.getByPlaceholder('Filter recent projects').fill('zzz-no-such-project')
+  await page.getByPlaceholder('Filter, or paste a folder path').fill('zzz-no-such-project')
   await expect(page.locator('.sheet')).toContainText('Nothing matches.')
   if (info.project.name !== 'desktop') expect((await page.locator('.sheet').boundingBox())!.height).toBeCloseTo(tall, 0) // the sheet rises in: a fraction of a pixel
-  await page.getByPlaceholder('Filter recent projects').fill('')
+  // A path typed there offers to open that folder straight away.
+  await page.getByPlaceholder('Filter, or paste a folder path').fill('~/')
+  await expect(page.locator('.sheet .open-typed')).toContainText('Open ~/')
+  await page.getByPlaceholder('Filter, or paste a folder path').fill('')
+  await expect(page.locator('.sheet .open-typed')).toHaveCount(0)
   // Browse: each folder with its icon, sortable by name or by last change.
-  await page.getByRole('button', { name: 'Browse folders' }).click()
+  await page.getByRole('button', { name: 'Browse', exact: true }).click()
   await page.locator('.browse-dir .folder-icon').first().waitFor()
   // Into a folder and up again, by the breadcrumb's step before the last.
   const path = page.locator('.sheet .crumbs')
@@ -296,6 +300,41 @@ test('two sessions side by side keep to themselves', async ({ page }, info) => {
   await expect(panes.nth(1).locator('.composer .notice.error')).toContainText('madetest: not sent')
   await box.fill('')
   await page.unroute('**/api/sessions/*/send')
+})
+
+// Folded, the project list shows exactly as many rows as asked for: the
+// open project and the ones opened last. Picking a row in sight keeps
+// the same rows (it once swapped one out, and the count changed with
+// which projects were working). The extra folders are faked.
+test('the folded project list keeps its rows when one is picked', async ({ page }, info) => {
+  const s = await openSession(page, quiet)
+  const fake = Array.from({ length: 5 }, (_, i) => ({ path: s.folder!.slice(0, 3) + 'madetest-fold-' + i, open: true, sessions: 1, updated: `2026-01-0${i + 1}T00:00:00Z` }))
+  await page.route('**/api/folders', async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    const real = await (await r.fetch()).json()
+    return r.fulfill({ json: [...real, ...fake] })
+  })
+  await page.evaluate((p) => {
+    localStorage.setItem('dakort.projectRows', '2')
+    localStorage.setItem('dakort.projectVisits', JSON.stringify([p]))
+  }, fake[1].path)
+  await page.reload()
+  await page.locator('.transcript [data-anchor]').first().waitFor()
+  if (info.project.name !== 'desktop') await page.getByRole('button', { name: 'Show the sidebar', exact: true }).click()
+  const names = page.locator('.folder-list > .folder-row:not(.more) .ellipsis')
+  const more = page.locator('.folder-list > .folder-row.more')
+  const before = await names.allTextContents()
+  expect(before).toHaveLength(2)
+  expect(before.some((n) => n.endsWith('madetest-fold-1'))).toBe(true)
+  const hid = await more.innerText()
+  expect(hid).toMatch(/^\d+ more/)
+  await page.locator('.folder-list > .folder-row', { hasText: 'madetest-fold-1' }).click()
+  // A phone closes the sidebar on a pick.
+  if (info.project.name !== 'desktop') await page.getByRole('button', { name: 'Show the sidebar', exact: true }).click()
+  await expect(page.locator('.folder-list > .folder-row.on')).toContainText('madetest-fold-1')
+  expect((await names.allTextContents()).sort()).toEqual([...before].sort())
+  await expect(more).toHaveText(hid)
+  await page.unroute('**/api/folders')
 })
 
 // Many open projects, all shown: the list scrolls on its own, so the
@@ -1341,8 +1380,7 @@ test('the activity bar switches and hides the sidebar', async ({ page }, info) =
   const explorer = bar.getByRole('button', { name: 'File explorer', exact: true })
   const scm = bar.getByRole('button', { name: /^Changes/ })
   const side = page.locator('.explorer-panel')
-  await expect(bar.locator('.brand-mark')).toBeVisible()
-  await expect(page.locator('.explorer-panel .brand')).toHaveCount(0) // the mark shows once
+  await expect(page.locator('.brand-mark')).toHaveCount(0) // no logo on a laptop
   await expect(side.locator('.side-tabs')).toHaveCount(0)
   await expect(explorer).toHaveAttribute('aria-pressed', 'true')
   await expect(side.locator('.files-head .explorer-title')).toHaveText('File explorer')

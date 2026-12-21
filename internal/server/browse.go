@@ -102,8 +102,20 @@ func skipDir(name string) bool {
 	return false
 }
 
+// expandHome reads a path typed as ~ or ~/... from the home folder.
+func expandHome(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, `~\`) {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	return filepath.Join(home, path[1:])
+}
+
 func (s *Server) browse(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Query().Get("path")
+	path := expandHome(strings.TrimSpace(r.URL.Query().Get("path")))
 	if path == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {

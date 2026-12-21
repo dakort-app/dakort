@@ -59,7 +59,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.validToken(r.URL.Query().Get("token")) {
-		http.Error(w, "wrong token", http.StatusUnauthorized)
+		s.loginPageSaying(w, r, "That login link is old or mistyped.")
 		return
 	}
 	s.setCookie(w)
@@ -97,7 +97,7 @@ var installFiles = map[string]bool{
 func (s *Server) cookie(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/login", "/api/login", "/api/setup", "/pair":
+		case "/login", "/api/login", "/api/setup", "/pair", "/api/hello":
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -105,7 +105,18 @@ func (s *Server) cookie(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if c, err := r.Cookie(cookieName); err == nil && s.logins.valid(c.Value) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if c, err := r.Cookie(cookieName); err == nil && s.validToken(c.Value) {
+			// The token itself, as browsers held it before logins.go: a
+			// page load swaps it for a login of its own. (Scripts and
+			// tests that send the token to the API keep doing so, and
+			// would leave a new login behind on every call.)
+			if !strings.HasPrefix(r.URL.Path, "/api/") && r.Method == http.MethodGet {
+				s.setCookie(w)
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

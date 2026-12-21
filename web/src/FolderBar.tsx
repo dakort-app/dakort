@@ -40,6 +40,7 @@ import { toastClass } from '@/lib/toast'
 // the most recently active others. Three unless the bar under the list was
 // dragged, kept per browser: one person wanted four, another three.
 const rowsKey = 'dakort.projectRows'
+const visitsKey = 'dakort.projectVisits'
 const clampRows = (n: number) => Math.min(12, Math.max(2, Math.round(n) || 3))
 const foldedKey = 'dakort.foldersFolded'
 
@@ -357,6 +358,23 @@ export function FolderList({ current }: { current: string }) {
   const { open, state, row, sheet, pick } = useFolders(current)
   const [folded, setFolded] = useState(() => localStorage.getItem(foldedKey) === '1')
   const [all, setAll] = useState(false)
+  // The projects opened, latest first, kept across reloads.
+  const [visits, setVisits] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(visitsKey) ?? '[]')
+    } catch {
+      return []
+    }
+  })
+  useEffect(() => {
+    if (!current) return
+    setVisits((v) => {
+      if (v[0] === current) return v
+      const next = [current, ...v.filter((p) => p !== current)].slice(0, 50)
+      localStorage.setItem(visitsKey, JSON.stringify(next))
+      return next
+    })
+  }, [current])
   const fold = () => {
     setFolded(!folded)
     localStorage.setItem(foldedKey, folded ? '0' : '1')
@@ -402,22 +420,21 @@ export function FolderList({ current }: { current: string }) {
     }
   }
 
-  // Which rows show goes by latest activity, so the folders in use stay in
-  // sight; the rows themselves stay in the list's order (by name until a
-  // row is dragged).
-  // A "1 more" row would take the space of the folder it hides, so fold
-  // only when at least two would be hidden.
-  // A folder with a turn or background tasks running always shows, so its
-  // dot does not hide behind "N more" (where a still dot read as finished
-  // work).
+  // Folded, the list shows exactly maxRows projects: the one open and the
+  // ones opened most lately (then by latest activity), so picking a row
+  // in sight never swaps another out, and the count does not change with
+  // the selection or with which projects are working (a project working
+  // out of sight pulses on the "N more" row). The rows themselves stay in
+  // the list's order (by name until a row is dragged). A "1 more" row
+  // would take the space of the folder it hides, so fold only when at
+  // least two would be hidden.
   let shown = open
   if (!all && open.length > maxRows + 1) {
-    const working = (f: Folder) => f.path !== current && ['needs', 'run', 'tasks'].includes(state(f))
-    const recent = open
-      .filter((f) => f.path !== current && !working(f))
-      .sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''))
-      .slice(0, Math.max(0, maxRows - 1 - open.filter(working).length))
-    shown = open.filter((f) => f.path === current || working(f) || recent.includes(f))
+    const seen = (f: Folder) => (f.path === current ? -1 : visits.indexOf(f.path) < 0 ? visits.length : visits.indexOf(f.path))
+    const keep = [...open]
+      .sort((a, b) => seen(a) - seen(b) || (b.updated ?? '').localeCompare(a.updated ?? ''))
+      .slice(0, maxRows)
+    shown = open.filter((f) => keep.includes(f))
   }
   const hidden = open.filter((f) => !shown.includes(f))
 

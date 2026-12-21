@@ -19,8 +19,10 @@ const chromeExtensionURL = 'https://chromewebstore.google.com/detail/claude/fcoe
 // The agent is chosen when a session starts. A new session's panel has a
 // switch atop it, Claude's mark and OpenAI's, that turns between two
 // pages: Claude's models and the models Codex offers the account. It opens
-// on the agent picked so far; turning the page picks nothing, and a model
-// on the other page makes the session that agent's, in place (onSwitch).
+// on the agent picked so far. Turning the page makes the session that
+// agent's, in place, on its Default (onSwitch): a tester clicked Codex,
+// closed the panel and sent a turn that ran on Claude. An agent that is
+// not installed or signed in only shows its page, with what to do.
 // A session with history keeps its agent (a transcript cannot change
 // hands): its panel is its own agent's page alone, no switch.
 //
@@ -347,6 +349,7 @@ export function ModelPicker({ value, onChange, onSwitch, provider, idleCompact, 
   const turn = (p: Agent, focus = false) => {
     const panel = tabs.current[p]?.closest<HTMLElement>('.picker-panel')
     setPage(p)
+    if (p !== current && !blocked(p)) onSwitch?.(p, { model: '', effort: '', ultracode: false, chrome: false, webSearch: '' })
     if (panel) panel.scrollTop = 0
     if (focus) tabs.current[p]?.focus()
   }

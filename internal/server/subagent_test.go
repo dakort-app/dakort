@@ -92,10 +92,21 @@ func askOther(t *testing.T, provider, other string) {
 	if other == "codex" {
 		t.Cleanup(func() { removeTestRollout(t, child) })
 	}
+	// A chip on the parent while it works, gone once it answers.
+	subTask := func(e server.Ev) bool {
+		for _, k := range e.Tasks {
+			if k.ID == "dakort:"+child && k.Type == "dakort_"+other && k.Description != "" {
+				return true
+			}
+		}
+		return false
+	}
+	st.wait(t, &pos, "subagent chip", func(e server.Ev) bool { return e.Type == "tasks" && e.Session == parent && subTask(e) })
 	cdone := st.wait(t, &pos, "subagent done", turnDone(child))
 	if r := cdone.ev.Result; r == nil || !r.OK || !strings.Contains(strings.ToLower(r.Text), "pumpkin") {
 		t.Fatalf("subagent: %+v %s", r, cdone.ev.Error)
 	}
+	st.wait(t, &pos, "subagent chip gone", func(e server.Ev) bool { return e.Type == "tasks" && e.Session == parent && !subTask(e) })
 	done := st.wait(t, &pos, "done", turnDone(parent))
 	if r := done.ev.Result; r == nil || !r.OK || oneWord(r.Text) != "pumpkin" {
 		t.Fatalf("parent: %+v %s", r, done.ev.Error)

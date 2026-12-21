@@ -2342,6 +2342,12 @@ button[data-tip] {
   background: var(--panel);
   box-shadow: var(--shadow-1);
 }
+/* The tab bar's sidebar toggle, 1 px in: its icon then centres on the
+   transcript's icon column (16 px padding and half a 14 px icon) where a
+   pane is too narrow to centre the conversation, a split view say. */
+.tabs-row .side-toggle {
+  margin-left: 1px;
+}
 .transcript {
   flex: 1;
   overflow-y: auto;

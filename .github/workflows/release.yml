@@ -90,23 +90,37 @@ jobs:
           }
           "defender service $((Get-Service WinDefend).Status), answering: $up"
           if (-not $up) { throw 'Defender did not scan: its service is not running on this runner (rerun the job)' }
-          Update-MpSignature -ErrorAction SilentlyContinue
-          # The status provider can drop out for a while after an update
-          # ("Provider load failure", 2026-12-21). Only the version line
-          # needs it: the scan below goes through MpCmdRun and says itself
-          # when it could not scan.
-          $sig = $null
-          foreach ($i in 1..12) {
-            try { $sig = (Get-MpComputerStatus -ErrorAction Stop).AntivirusSignatureVersion; break } catch { Start-Sleep -Seconds 5 }
+          # scan: one MpCmdRun pass. "clean", "flagged", or "failed" when
+          # Defender could not scan (it says "Failed with hr").
+          function scan {
+            $out = & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $exe -DisableRemediation 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            Write-Host $out
+            Write-Host "defender exit $code"
+            if ($out -match 'Failed with hr') { return 'failed' }
+            if ($code -eq 2) { return 'flagged' }
+            if ($code -eq 0) { return 'clean' }
+            'failed'
           }
-          "signatures $(if ($sig) { $sig } else { 'unknown (status provider not answering)' })"
-          # Exit 0 is clean, 2 a threat or a failed scan: MpCmdRun says which.
-          $out = & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File $exe -DisableRemediation 2>&1 | Out-String
-          $scan = $LASTEXITCODE
-          $out
-          "defender exit $scan"
-          if ($out -match 'Failed with hr') { throw "Defender did not scan (exit $scan)" }
-          if ($scan -eq 2) { throw "Defender flagged $($zip.Name)" }
-          if ($scan -ne 0) { throw "Defender did not scan (exit $scan)" }
+          # First with the signatures the runner came with, while Defender
+          # surely runs: since 2026-12-21 the update knocks the service out
+          # on the runner (0x800106ba) for longer than a job lasts.
+          $first = scan
+          "scan with the runner's signatures: $first"
+          if ($first -eq 'flagged') { throw "Defender flagged $($zip.Name)" }
+          if ($first -ne 'clean') { throw 'Defender did not scan (rerun the job)' }
+          # Then with today's signatures, waiting up to 5 minutes for the
+          # service to come back. A flag fails the job; a scan that cannot
+          # run leaves the first one standing, with a warning.
+          Update-MpSignature -ErrorAction SilentlyContinue
+          $second = 'failed'
+          foreach ($i in 1..10) {
+            $second = scan
+            if ($second -ne 'failed') { break }
+            Start-Sleep -Seconds 30
+          }
+          "scan with updated signatures: $second"
+          if ($second -eq 'flagged') { throw "Defender flagged $($zip.Name) with today's signatures" }
+          if ($second -eq 'failed') { "::warning::Defender could not scan after its signature update; the scan with the runner's signatures was clean" }
           & $exe -version
           "sha256 $((Get-FileHash $exe).Hash)"

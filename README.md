@@ -27,9 +27,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/demo.mp4"><img src="docs/demo-poster.png" width="860" alt="Play the demo video. Dakort, half dark and half light: a Claude Code session in the demo-app project with App.tsx open beside it"></a>
-  <br>
-  <a href="docs/demo.mp4"><strong>▶ Watch the 90-second demo</strong></a> (sound on)
+  <img src="docs/hero.png" width="860" alt="Dakort, half dark and half light: a Claude Code session in the demo-app project with App.tsx open beside it">
 </p>
 
 ## Install

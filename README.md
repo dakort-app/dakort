@@ -5,7 +5,7 @@
 <h3 align="center">An ultra-lightweight agent workspace for the browser written in Go</h3>
 
 <p align="center">
-  For Claude Code and Codex. A 6 MB download. Ready in half a second.
+  For Claude Code and Codex. A 6 MB download. Ready in under a second.
 </p>
 
 <p align="center">
@@ -27,7 +27,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/hero.png" width="860" alt="Dakort, half dark and half light: a Claude Code session in the demo-app project with App.tsx open beside it">
+  <a href="docs/demo.mp4"><img src="docs/demo-poster.png" width="860" alt="Play the demo video. Dakort, half dark and half light: a Claude Code session in the demo-app project with App.tsx open beside it"></a>
+  <br>
+  <a href="docs/demo.mp4"><strong>▶ Watch the 90-second demo</strong></a> (sound on)
 </p>
 
 ## Install
@@ -55,7 +57,7 @@ updates and uninstalling.
 ### Written in Go
 
 Dakort is one Go binary with the web UI inside. The download is 6 MB. It
-is ready in about half a second. On our machine it runs 16 projects and
+is ready in under a second. On our machine it runs 16 projects and
 459 sessions in about 60 MB of memory. You install nothing else on macOS,
 Windows or Linux.
 
